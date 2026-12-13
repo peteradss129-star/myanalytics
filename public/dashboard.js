@@ -44,7 +44,8 @@
       var t = svg('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', fill: muted, 'font-size': 14 }); t.textContent = 'No data for this period';
       s.appendChild(t); box.appendChild(s); return;
     }
-    var max = Math.max.apply(null, series.map(function (d) { return d.visitors; })) || 1;
+    var raw = Math.max.apply(null, series.map(function (d) { return d.visitors; }));
+    var max = Math.max(2, Math.ceil(raw / 2) * 2); // even number so the middle gridline is a whole number
     var iw = W - P.l - P.r, ih = H - P.t - P.b;
     var x = function (i) { return P.l + (series.length === 1 ? iw / 2 : i * iw / (series.length - 1)); };
     var y = function (v) { return P.t + ih - v / max * ih; };
