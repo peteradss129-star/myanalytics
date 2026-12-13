@@ -1,0 +1,38 @@
+# Analytics
+
+Plausible jaisa chhota, privacy-friendly web analytics. Isme koi cookie nahi lagti, IP save nahi hota, aur koi npm dependency nahi hai.
+
+## Chalana
+
+Node.js 22.5 ya usse naya version chahiye.
+
+```bash
+DASHBOARD_PASSWORD=apna-password SITES=example.com npm start
+```
+
+Phir browser mein `http://localhost:8000` kholiye.
+
+## Website par lagana
+
+```html
+<script defer data-domain="example.com" src="https://analytics.aapki-site.com/script.js"></script>
+```
+
+Custom event (goal) bhejne ke liye: `analytics('Signup')`
+
+## Settings (environment variables)
+
+| Variable | Kaam |
+|---|---|
+| `PORT` | Server ka port (default 8000) |
+| `DB_PATH` | SQLite file ka path (default `./analytics.db`) |
+| `SITES` | Kin domains ke events lene hain, comma se alag. Khaali chhoda to har domain ke events le lega |
+| `DASHBOARD_PASSWORD` | Dashboard ka password (Basic auth). Production mein zaroor set kijiye |
+| `TRUST_PROXY=1` | Server nginx ya Cloudflare ke peeche chal raha ho to ise set kijiye, taaki asli IP mile |
+
+## Kaise kaam karta hai
+
+- `visitor_id = sha256(daily_salt + domain + IP + UserAgent)`. Salt har din badalta hai aur purana salt delete ho jata hai.
+- 30 minute tak koi activity na ho to session khatam maana jata hai. Isi se bounce rate aur visit duration nikalte hain.
+- Country `CF-IPCountry` header se aata hai, yaani Cloudflare ke peeche chalane par. Baaki jagah ke liye GeoIP database lagana padega.
+- Bots (User-Agent dekh kar) gine nahi jaate.

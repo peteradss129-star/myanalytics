@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analytics</title>
+<style>
+  :root { --bg:#f7f7f8; --card:#fff; --text:#1a1a1a; --muted:#6b6b76; --line:#e6e6ea; --accent:#4f46e5; --bar:#eef0ff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111114; --card:#1b1b20; --text:#ececf1; --muted:#9a9aa6; --line:#2c2c34; --accent:#818cf8; --bar:#26264a; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width:1080px; margin:0 auto; padding:24px 16px 48px; }
+  header { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:20px; }
+  header h1 { font-size:18px; margin:0 auto 0 0; }
+  select { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); }
+  .live { color:var(--muted); display:flex; align-items:center; gap:6px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#22c55e; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:0; padding:0; overflow:hidden; }
+  .kpi { padding:16px; border-right:1px solid var(--line); }
+  .kpi:last-child { border-right:0; }
+  .kpi .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .kpi .value { font-size:26px; font-weight:650; font-variant-numeric:tabular-nums; margin-top:4px; }
+  .chart { margin-top:16px; }
+  .chart svg { width:100%; height:240px; display:block; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+  .card h2 { font-size:14px; margin:0 0 10px; display:flex; justify-content:space-between; }
+  .card h2 span { color:var(--muted); font-weight:500; font-size:12px; }
+  .row { position:relative; display:flex; justify-content:space-between; padding:5px 8px; margin:2px 0; border-radius:6px; overflow:hidden; }
+  .row .fill { position:absolute; inset:0 auto 0 0; background:var(--bar); z-index:0; }
+  .row > span { position:relative; z-index:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .n { font-variant-numeric:tabular-nums; padding-left:12px; }
+  .empty { color:var(--muted); padding:8px; }
+  .setup { margin-top:16px; }
+  code, pre { font:12px ui-monospace,Menlo,monospace; }
+  pre { background:var(--bg); border:1px solid var(--line); padding:10px; border-radius:8px; overflow:auto; }
+  @media (max-width:720px) { .kpis { grid-template-columns:1fr 1fr; } .kpi:nth-child(2){border-right:0} .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Analytics</h1>
+    <span class="live"><span class="dot"></span><span id="realtime">0</span> current visitors</span>
+    <select id="site" aria-label="Site"></select>
+    <select id="period" aria-label="Period">
+      <option value="today">Today</option>
+      <option value="7d" selected>Last 7 days</option>
+      <option value="30d">Last 30 days</option>
+      <option value="90d">Last 90 days</option>
+    </select>
+  </header>
+
+  <div class="card kpis">
+    <div class="kpi"><div class="label">Unique visitors</div><div class="value" id="k-visitors">–</div></div>
+    <div class="kpi"><div class="label">Pageviews</div><div class="value" id="k-pageviews">–</div></div>
+    <div class="kpi"><div class="label">Bounce rate</div><div class="value" id="k-bounce">–</div></div>
+    <div class="kpi"><div class="label">Visit duration</div><div class="value" id="k-duration">–</div></div>
+  </div>
+
+  <div class="card chart"><div id="chart"></div></div>
+
+  <div class="grid">
+    <div class="card"><h2>Top sources <span>Visitors</span></h2><div id="sources"></div></div>
+    <div class="card"><h2>Top pages <span>Visitors</span></h2><div id="pages"></div></div>
+    <div class="card"><h2>Countries <span>Visitors</span></h2><div id="countries"></div></div>
+    <div class="card"><h2>Devices <span>Visitors</span></h2><div id="devices"></div></div>
+    <div class="card"><h2>Browsers <span>Visitors</span></h2><div id="browsers"></div></div>
+    <div class="card"><h2>Operating systems <span>Visitors</span></h2><div id="os"></div></div>
+    <div class="card"><h2>Goals / custom events <span>Visitors</span></h2><div id="goals"></div></div>
+  </div>
+
+  <div class="card setup">
+    <h2>Add to your website</h2>
+    <pre id="snippet"></pre>
+    <div>Custom event: <code>analytics('Signup')</code></div>
+  </div>
+</div>
+<script src="/dashboard.js"></script>
+</body>
+</html>

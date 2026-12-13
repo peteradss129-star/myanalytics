@@ -1,0 +1,9 @@
+{
+  "name": "analytics",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal privacy-friendly web analytics (Plausible-style)",
+  "main": "server.js",
+  "engines": { "node": ">=22.5" },
+  "scripts": { "start": "node --disable-warning=ExperimentalWarning server.js" }
+}
