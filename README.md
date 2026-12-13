@@ -63,9 +63,10 @@ Caddy apne aap HTTPS certificate le leta hai. Ab `https://analytics.yourdomain.c
 
 **Update karna:** `git pull && docker compose up -d --build`
 
-**Backup:** data `analytics-data` Docker volume mein rehta hai. DigitalOcean ke droplet backups on kar dijiye, ya:
+**Backup:** saara data `analytics-data` naam ke Docker volume mein rehta hai. Sabse aasaan tareeka hai DigitalOcean mein droplet ke **Backups** on kar dena. Haath se copy lene ke liye:
 
 ```bash
-docker compose exec analytics node -e "require('node:sqlite')" && \
-docker run --rm -v myanalytics_analytics-data:/data -v $PWD:/backup alpine cp /data/analytics.db /backup/
+docker compose stop analytics
+docker run --rm -v myanalytics_analytics-data:/data -v "$PWD":/backup alpine cp /data/analytics.db /backup/
+docker compose start analytics
 ```
