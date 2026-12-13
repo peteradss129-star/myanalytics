@@ -1,0 +1,25 @@
+services:
+  analytics:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - analytics-data:/data
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - analytics
+
+volumes:
+  analytics-data:
+  caddy-data:

@@ -36,3 +36,36 @@ Custom event (goal) bhejne ke liye: `analytics('Signup')`
 - 30 minute tak koi activity na ho to session khatam maana jata hai. Isi se bounce rate aur visit duration nikalte hain.
 - Country `CF-IPCountry` header se aata hai, yaani Cloudflare ke peeche chalane par. Baaki jagah ke liye GeoIP database lagana padega.
 - Bots (User-Agent dekh kar) gine nahi jaate.
+
+## DigitalOcean par deploy karna
+
+**1. Droplet banaiye:** Ubuntu 24.04, Basic plan ($6/mahina kaafi hai). Marketplace se "Docker" image chunenge to Docker pehle se install milega.
+
+**2. DNS set kijiye:** apne domain mein ek `A` record banaiye, jaise `analytics.yourdomain.com`, jo droplet ke IP par point kare.
+
+**3. Droplet par (SSH karke):**
+
+```bash
+git clone https://github.com/peteradss129-star/myanalytics
+cd myanalytics
+cp .env.example .env
+nano .env          # DOMAIN, DASHBOARD_PASSWORD, SITES bhariye
+docker compose up -d --build
+```
+
+Caddy apne aap HTTPS certificate le leta hai. Ab `https://analytics.yourdomain.com` khol kar dekhiye.
+
+**4. Website par script lagaiye:**
+
+```html
+<script defer data-domain="yourdomain.com" src="https://analytics.yourdomain.com/script.js"></script>
+```
+
+**Update karna:** `git pull && docker compose up -d --build`
+
+**Backup:** data `analytics-data` Docker volume mein rehta hai. DigitalOcean ke droplet backups on kar dijiye, ya:
+
+```bash
+docker compose exec analytics node -e "require('node:sqlite')" && \
+docker run --rm -v myanalytics_analytics-data:/data -v $PWD:/backup alpine cp /data/analytics.db /backup/
+```
