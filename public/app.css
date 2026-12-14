@@ -27,7 +27,7 @@ html { color-scheme: light dark; }
 :root[data-theme=dark] { color-scheme: dark; }
 body { margin: 0; font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
 .glow { position: fixed; inset: -30vh -10vw auto auto; width: 70vw; height: 70vh; background: radial-gradient(closest-side, var(--glow), transparent); pointer-events: none; z-index: 0; }
-.wrap { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; padding: 20px 20px 48px; }
+.wrap { position: relative; z-index: 1; max-width: 1600px; margin: 0 auto; padding: 20px clamp(16px, 3vw, 40px) 48px; }
 a { color: var(--accent); }
 h2 { font-size: 15px; margin: 0 0 6px; letter-spacing: -.01em; }
 code, pre { font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
@@ -72,7 +72,7 @@ input[type=email], input[type=password], input[type=text], input[type=date] { wi
 .menu-sep { height: 1px; background: var(--line); margin: 6px 4px; }
 a.opt { color: var(--text); text-decoration: none; box-sizing: border-box; }
 .menu .opt.ext::after { content: "↗"; color: var(--muted); }
-.wrap.narrow { max-width: 760px; }
+.wrap.narrow { max-width: 920px; }
 .page-title { font-size: 26px; letter-spacing: -.02em; margin: 6px 0 16px; }
 .card.settings { margin-bottom: 16px; padding: 22px; }
 .card.settings h2 { margin-bottom: 12px; }
