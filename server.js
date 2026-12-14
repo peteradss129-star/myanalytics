@@ -62,12 +62,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_sites_user ON sites(user_id);
   CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id);
   CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+  CREATE TABLE IF NOT EXISTS funnels (
+    id INTEGER PRIMARY KEY,
+    domain TEXT NOT NULL REFERENCES sites(domain) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    steps TEXT NOT NULL,          -- JSON: [{ "type": "page" | "goal", "value": "/pricing" }]
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_funnels_domain ON funnels(domain);
 `);
 
 // Columns added after the first release.
 {
   const cols = new Set(db.prepare('PRAGMA table_info(events)').all().map(c => c.name));
-  for (const c of ['utm_medium', 'utm_campaign', 'channel', 'region', 'city']) {
+  for (const c of ['utm_medium', 'utm_campaign', 'channel', 'region', 'city', 'props']) {
     if (!cols.has(c)) db.exec(`ALTER TABLE events ADD COLUMN ${c} TEXT`);
   }
 }
@@ -372,6 +380,7 @@ function handleDeleteSite(res, user, domain) {
   db.exec('BEGIN');
   try {
     db.prepare('DELETE FROM events WHERE domain = ?').run(domain);
+    db.prepare('DELETE FROM funnels WHERE domain = ?').run(domain);
     db.prepare('DELETE FROM sites WHERE domain = ?').run(domain);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
@@ -403,8 +412,25 @@ if (!db.prepare("SELECT 1 FROM meta WHERE key = 'visit_attribution'").get()) {
 
 const insertEvent = db.prepare(`INSERT INTO events
   (ts, domain, name, pathname, visitor_id, session_id, source, country, browser, os, device,
-   utm_medium, utm_campaign, channel, region, city)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+   utm_medium, utm_campaign, channel, region, city, props)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+
+// Custom properties: analytics('Signup', { plan: 'Pro' }). Flat key -> text, at most 30.
+const PROP_KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_ .:-]{0,63}$/;
+function cleanProps(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  const out = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(p)) {
+    if (n >= 30) break;
+    const key = String(k).trim();
+    if (!PROP_KEY_RE.test(key) || v == null || typeof v === 'object') continue;
+    const val = String(v).trim().slice(0, 200);
+    if (!val) continue;
+    out[key] = val; n++;
+  }
+  return n ? JSON.stringify(out) : null;
+}
 
 async function handleEvent(req, res) {
   let body;
@@ -435,7 +461,7 @@ async function handleEvent(req, res) {
 
   const loc = locationFrom(req);
   insertEvent.run(now, domain, name, pathname, visitorId, visit.id, visit.source, loc.country,
-    browser, os, device, visit.medium, visit.campaign, visit.channel, loc.region, loc.city);
+    browser, os, device, visit.medium, visit.campaign, visit.channel, loc.region, loc.city, cleanProps(body.p));
   send(res, 202, 'ok');
 }
 
@@ -465,8 +491,16 @@ function parseQuery(q) {
   try {
     const f = JSON.parse(q.get('filters') || '{}');
     for (const k of Object.keys(FILTERS)) if (typeof f[k] === 'string' && f[k]) filters[k] = f[k].slice(0, 2000);
+    let props = 0;
+    for (const k of Object.keys(f)) {
+      if (k.startsWith('prop:') && PROP_KEY_RE.test(k.slice(5)) && typeof f[k] === 'string' && f[k] && props++ < 5) {
+        filters[k] = f[k].slice(0, 200);
+      }
+    }
   } catch {}
-  return { tzo, days, start, end, filters, bucket: days === 1 ? 'hour' : days <= 92 ? 'day' : 'month' };
+  const prop = PROP_KEY_RE.test(q.get('prop') || '') ? q.get('prop') : null;
+  const funnel = /^\d{1,12}$/.test(q.get('funnel') || '') ? Number(q.get('funnel')) : null;
+  return { tzo, days, start, end, filters, prop, funnel, bucket: days === 1 ? 'hour' : days <= 92 ? 'day' : 'month' };
 }
 
 // WHERE clause for a time window. Filters keep whole visits (sessions) that match,
@@ -475,6 +509,13 @@ function scope(domain, start, end, filters) {
   let sql = 'domain = ? AND ts >= ? AND ts <= ?';
   const params = [domain, start, end];
   for (const [k, v] of Object.entries(filters)) {
+    if (k.startsWith('prop:')) {
+      // The key is passed as a bound JSON path, never spliced into the SQL.
+      sql += ` AND session_id IN (SELECT session_id FROM events WHERE domain = ? AND ts >= ? AND ts <= ?
+        AND json_extract(props, ?) = ?)`;
+      params.push(domain, start, end, '$."' + k.slice(5) + '"', v);
+      continue;
+    }
     const col = FILTERS[k];
     sql += ` AND session_id IN (SELECT session_id FROM events WHERE domain = ? AND ts >= ? AND ts <= ? AND ${col} ${v === '(none)' ? 'IS NULL' : '= ?'})`;
     params.push(domain, start, end);
@@ -507,8 +548,45 @@ function change(cur, prev) {
   return Math.round(((cur - prev) / prev) * 100);
 }
 
+// ---------- Funnels ----------
+function parseSteps(raw) {
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 8) return null;
+  const steps = [];
+  for (const st of raw) {
+    const type = st && st.type, value = String((st && st.value) || '').trim().slice(0, 200);
+    if (!['page', 'goal'].includes(type) || !value) return null;
+    if (type === 'page' && !value.startsWith('/')) return null;
+    steps.push({ type, value });
+  }
+  return steps;
+}
+
+// Counts visitors who did the steps in order within one visit. A page step ending
+// in * matches every page under it (/blog/*).
+function funnelResult(w, steps) {
+  const conds = [], params = [...w.params];
+  const like = v => v.slice(0, -1).replace(/[\\%_]/g, c => '\\' + c) + '%';
+  for (const st of steps) {
+    if (st.type === 'goal') { conds.push('name = ?'); params.push(st.value); }
+    else if (st.value.endsWith('*')) { conds.push("(name = 'pageview' AND pathname LIKE ? ESCAPE '\\')"); params.push(like(st.value)); }
+    else { conds.push("(name = 'pageview' AND pathname = ?)"); params.push(st.value); }
+  }
+  const rows = db.prepare(`SELECT session_id, visitor_id, name, pathname FROM events
+    WHERE ${w.sql} AND (${conds.join(' OR ')}) ORDER BY session_id, ts, id`).all(...params);
+  const matches = (st, r) => st.type === 'goal' ? r.name === st.value
+    : r.name === 'pageview' && (st.value.endsWith('*') ? r.pathname.startsWith(st.value.slice(0, -1)) : r.pathname === st.value);
+  const reached = steps.map(() => new Set());
+  let session = null, at = 0;
+  for (const r of rows) {
+    if (r.session_id !== session) { session = r.session_id; at = 0; }
+    if (at < steps.length && matches(steps[at], r)) { reached[at].add(r.visitor_id); at++; }
+  }
+  // A visitor counts once per step even across several visits.
+  return steps.map((st, i) => ({ ...st, visitors: reached[i].size }));
+}
+
 function stats(domain, q) {
-  const { tzo, days, start, end, filters, bucket } = parseQuery(q);
+  const { tzo, days, start, end, filters, bucket, prop, funnel } = parseQuery(q);
   const w = scope(domain, start, end, filters);
   const now = totals(w);
   const prevW = scope(domain, start - days * DAY, start - 1, filters);
@@ -575,6 +653,20 @@ function stats(domain, q) {
       FROM events WHERE ${w.sql} AND name != 'pageview' GROUP BY name ORDER BY visitors DESC, label LIMIT 50`);
   for (const g of goals) g.cr = now.visitors ? Math.round((g.visitors / now.visitors) * 1000) / 10 : 0;
 
+  const propKeys = all(`SELECT j.key AS key, COUNT(DISTINCT visitor_id) AS visitors
+      FROM events, json_each(events.props) AS j WHERE ${w.sql} AND props IS NOT NULL
+      GROUP BY j.key ORDER BY visitors DESC, j.key LIMIT 100`).map(r => r.key);
+  const propKey = prop && propKeys.includes(prop) ? prop : propKeys[0] || null;
+  const propValues = propKey ? db.prepare(`SELECT j.value AS label, COUNT(DISTINCT visitor_id) AS visitors, COUNT(*) AS events
+      FROM events, json_each(events.props) AS j WHERE ${w.sql} AND props IS NOT NULL AND j.key = ?
+      GROUP BY j.value ORDER BY visitors DESC, label LIMIT 50`).all(...w.params, propKey) : [];
+
+  let funnelOut = null;
+  if (funnel) {
+    const f = db.prepare('SELECT id, name, steps FROM funnels WHERE id = ? AND domain = ?').get(funnel, domain);
+    if (f) funnelOut = { id: f.id, name: f.name, steps: funnelResult(w, JSON.parse(f.steps)) };
+  }
+
   return {
     domain, from: new Date(start + tzo * 60_000).toISOString().slice(0, 10),
     to: new Date(end + tzo * 60_000).toISOString().slice(0, 10), days, bucket, filters,
@@ -590,6 +682,8 @@ function stats(domain, q) {
       WHERE ${w.sql} AND name = 'pageview' GROUP BY country`),
     browsers: top('browser'), os: top('os'), devices: top('device'),
     goals,
+    prop_keys: propKeys, prop: propKey, props: propValues,
+    funnel: funnelOut,
   };
 }
 
@@ -680,6 +774,37 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'GET') return json(res, 200, userSites(user));
         if (req.method === 'POST') return await handleAddSite(req, res, user);
         if (req.method === 'DELETE') return handleDeleteSite(res, user, String(url.searchParams.get('domain') || '').toLowerCase());
+      }
+      if (p === '/api/funnels') {
+        if (req.method === 'GET') {
+          const domain = String(url.searchParams.get('site') || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          return json(res, 200, db.prepare('SELECT id, name, steps FROM funnels WHERE domain = ? ORDER BY name')
+            .all(domain).map(f => ({ id: f.id, name: f.name, steps: JSON.parse(f.steps) })));
+        }
+        if (req.method === 'POST') {
+          const body = await readJson(req);
+          if (!body) return json(res, 400, { error: 'Bad request' });
+          const domain = String(body.site || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          const name = String(body.name || '').trim().slice(0, 60);
+          if (!name) return json(res, 400, { error: 'Give the funnel a name.' });
+          const steps = parseSteps(body.steps);
+          if (!steps) return json(res, 400, { error: 'A funnel needs 2 to 8 steps. Page steps start with /.' });
+          if (db.prepare('SELECT COUNT(*) AS n FROM funnels WHERE domain = ?').get(domain).n >= 20) {
+            return json(res, 400, { error: 'A site can have up to 20 funnels.' });
+          }
+          const r = db.prepare('INSERT INTO funnels(domain, name, steps, created_at) VALUES (?, ?, ?, ?)')
+            .run(domain, name, JSON.stringify(steps), Date.now());
+          return json(res, 201, { id: Number(r.lastInsertRowid), name, steps });
+        }
+        if (req.method === 'DELETE') {
+          const id = Number(url.searchParams.get('id'));
+          const f = db.prepare('SELECT domain FROM funnels WHERE id = ?').get(id);
+          if (!f || !ownsSite(user, f.domain)) return json(res, 404, { error: 'Funnel not found' });
+          db.prepare('DELETE FROM funnels WHERE id = ?').run(id);
+          return json(res, 200, { ok: true });
+        }
       }
       if (p === '/api/stats' && req.method === 'GET') {
         const domain = String(url.searchParams.get('site') || '').toLowerCase();

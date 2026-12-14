@@ -62,7 +62,8 @@
   // ---------- State (kept in the URL so reload and sharing keep the view) ----------
   const qs = new URLSearchParams(location.search);
   const state = { site: qs.get('site') || localStorage.getItem('site') || '', from: '', to: '',
-    filters: {}, metric: qs.get('metric') || 'visitors', tabs: {}, expanded: {} };
+    filters: {}, metric: qs.get('metric') || 'visitors', tabs: {}, expanded: {},
+    prop: null, funnels: [], funnel: null, editingFunnel: false };
   try { const f = JSON.parse(qs.get('filters') || '{}'); if (f && typeof f === 'object') state.filters = f; } catch {}
   {
     const p = PRESETS.find(x => x.key === (qs.get('period') || '7d'));
@@ -149,8 +150,8 @@
     const box = $('chips'); box.textContent = '';
     for (const [k, v] of Object.entries(state.filters)) {
       const chip = el('span', 'chip');
-      chip.append(FILTER_NAMES[k] + ' is ', el('b', null, k === 'country' ? countryName(v) : v));
-      const x = el('button', null, '×'); x.type = 'button'; x.setAttribute('aria-label', 'Remove filter ' + FILTER_NAMES[k]);
+      chip.append((FILTER_NAMES[k] || k.slice(5)) + ' is ', el('b', null, k === 'country' ? countryName(v) : v));
+      const x = el('button', null, '×'); x.type = 'button'; x.setAttribute('aria-label', 'Remove filter ' + (FILTER_NAMES[k] || k.slice(5)));
       x.addEventListener('click', () => { delete state.filters[k]; refresh(); });
       chip.appendChild(x); box.appendChild(chip);
     }
@@ -313,6 +314,119 @@
     cities: 'No city data for this period yet.',
   };
 
+  // ---------- Funnels ----------
+  function loadFunnels(select) {
+    state.editingFunnel = false;
+    return api('/api/funnels?site=' + encodeURIComponent(state.site)).then(list => {
+      state.funnels = list;
+      const want = select || state.funnel;
+      state.funnel = list.some(f => f.id === want) ? want : list.length ? list[0].id : null;
+    });
+  }
+  const stepText = st => (st.type === 'goal' ? 'Goal: ' : 'Visit ') + st.value;
+  const goalsPanel = () => document.querySelector('.panel[data-panel=goals]');
+
+  function renderFunnels(list, d) {
+    if (state.editingFunnel) return renderFunnelForm(list, d);
+    const tools = el('div', 'panel-tools');
+    if (state.funnels.length) {
+      const sel = el('select'); sel.setAttribute('aria-label', 'Funnel');
+      for (const f of state.funnels) { const o = el('option', null, f.name); o.value = f.id; sel.appendChild(o); }
+      sel.value = String(state.funnel);
+      sel.addEventListener('change', () => { state.funnel = Number(sel.value); load(); });
+      tools.appendChild(sel);
+    }
+    const add = el('button', 'ghost', '+ New funnel'); add.type = 'button';
+    add.addEventListener('click', () => { state.editingFunnel = true; renderPanel(goalsPanel(), d); });
+    tools.appendChild(add);
+    if (state.funnel) {
+      const del = el('button', 'ghost danger', 'Delete'); del.type = 'button';
+      del.addEventListener('click', () => {
+        const f = state.funnels.find(x => x.id === state.funnel);
+        if (!f || !confirm(`Delete the funnel "${f.name}"?`)) return;
+        api('/api/funnels?id=' + f.id, { method: 'DELETE' }).then(() => { state.funnel = null; return loadFunnels(); }).then(load);
+      });
+      tools.appendChild(del);
+    }
+    list.appendChild(tools);
+
+    if (!state.funnels.length) {
+      list.appendChild(el('div', 'empty', 'A funnel shows how many visitors go through a set of steps in order, e.g. Home → Pricing → Signup, and where they drop off.'));
+      return;
+    }
+    const f = d.funnel;
+    if (!f || f.id !== state.funnel) return;
+    const first = f.steps[0].visitors;
+    const box = el('div', 'funnel');
+    f.steps.forEach((st, i) => {
+      if (i) {
+        const lost = f.steps[i - 1].visitors - st.visitors;
+        const pct = f.steps[i - 1].visitors ? Math.round((lost / f.steps[i - 1].visitors) * 100) : 0;
+        box.appendChild(el('div', 'drop', lost > 0 ? `↓ ${fmtNum(lost)} dropped off (${pct}%)` : '↓ no drop-off'));
+      }
+      const row = el('div', 'row static');
+      const fill = el('span', 'fill'); fill.style.width = (first ? (st.visitors / first) * 100 : 0) + '%';
+      const name = el('span', 'name');
+      name.append(el('span', 'step-num', String(i + 1)), el('span', null, stepText(st)));
+      const cols = el('span', 'cols');
+      cols.append(el('span', null, fmtNum(st.visitors)), el('span', 'sub', (first ? Math.round((st.visitors / first) * 100) : 0) + '%'));
+      row.append(fill, name, cols);
+      box.appendChild(row);
+    });
+    const last = f.steps[f.steps.length - 1].visitors;
+    const summary = el('div', 'funnel-summary');
+    summary.append(el('span', 'muted', 'Conversion rate'), el('b', null, (first ? Math.round((last / first) * 1000) / 10 : 0) + '%'),
+      el('span', 'muted', `${fmtNum(last)} of ${fmtNum(first)} visitors completed every step`));
+    box.appendChild(summary);
+    list.appendChild(box);
+  }
+
+  function renderFunnelForm(list, d) {
+    // Suggestions: this period's pages and goals.
+    const opts = $('step-options'); opts.textContent = '';
+    for (const r of (d.pages || []).slice(0, 30)) { const o = el('option'); o.value = r.label; opts.appendChild(o); }
+    for (const r of d.goals || []) { const o = el('option'); o.value = r.label; opts.appendChild(o); }
+
+    const form = el('form', 'funnel-form');
+    const nameIn = el('input'); nameIn.type = 'text'; nameIn.placeholder = 'Funnel name, e.g. Signup flow'; nameIn.required = true; nameIn.maxLength = 60;
+    const steps = el('div', 'steps');
+    const addStep = (type = 'page', value = '') => {
+      const row = el('div', 'step-row');
+      const num = el('span', 'step-num');
+      const t = el('select'); t.setAttribute('aria-label', 'Step type');
+      for (const [v, label] of [['page', 'Page visit'], ['goal', 'Goal']]) { const o = el('option', null, label); o.value = v; t.appendChild(o); }
+      t.value = type;
+      const v = el('input'); v.type = 'text'; v.required = true; v.value = value; v.setAttribute('list', 'step-options');
+      const ph = () => { v.placeholder = t.value === 'page' ? '/pricing  (use /blog/* for a section)' : 'Goal name, e.g. Signup'; };
+      ph(); t.addEventListener('change', ph);
+      const rm = el('button', 'ghost icon', '×'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove step');
+      rm.addEventListener('click', () => { if (steps.children.length > 2) { row.remove(); renumber(); } });
+      row.append(num, t, v, rm);
+      steps.appendChild(row);
+      renumber();
+    };
+    const renumber = () => [...steps.children].forEach((r, i) => { r.firstChild.textContent = String(i + 1); });
+    addStep('page', '/'); addStep('page', '');
+    const more = el('button', 'ghost', '+ Add step'); more.type = 'button';
+    more.addEventListener('click', () => { if (steps.children.length < 8) addStep(); });
+    const err = el('p', 'error'); err.setAttribute('role', 'alert');
+    const save = el('button', 'primary', 'Save funnel'); save.type = 'submit';
+    const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button';
+    cancel.addEventListener('click', () => { state.editingFunnel = false; renderPanel(goalsPanel(), d); });
+    const actions = el('div', 'form-actions'); actions.append(more, el('span', 'spacer'), cancel, save);
+    form.append(nameIn, steps, err, actions);
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const body = { site: state.site, name: nameIn.value,
+        steps: [...steps.children].map(r => ({ type: r.children[1].value, value: r.children[2].value.trim() })) };
+      api('/api/funnels', { method: 'POST', body: JSON.stringify(body) })
+        .then(f => loadFunnels(f.id)).then(() => { state.tabs.goals = 'funnels'; load(); })
+        .catch(e2 => { err.textContent = e2.message; });
+    });
+    list.appendChild(form);
+    nameIn.focus();
+  }
+
   // ---------- World map ----------
   let world = null;
   const getWorld = () => world || (world = fetch('/world.json').then(r => r.json()));
@@ -377,23 +491,38 @@
     tabs.forEach(t => t.classList.toggle('on', t.dataset.key === key));
     const list = panel.querySelector('.list'); list.textContent = '';
     if (key === 'map') return renderMap(list, d);
+    if (key === 'funnels') return renderFunnels(list, d);
+    if (key === 'props') {
+      if (!d.prop_keys.length) {
+        list.appendChild(el('div', 'empty', 'No properties yet. Send them with a goal: analytics(\'Signup\', { plan: \'Pro\' })'));
+        return;
+      }
+      const tools = el('div', 'panel-tools');
+      const sel = el('select'); sel.setAttribute('aria-label', 'Property');
+      for (const k of d.prop_keys) { const o = el('option', null, k); o.value = k; sel.appendChild(o); }
+      sel.value = d.prop;
+      sel.addEventListener('change', () => { state.prop = sel.value; load(); });
+      tools.append(el('span', 'muted', 'Property'), sel);
+      list.appendChild(tools);
+    }
     const rows = d[key] || [];
     if (!rows.length) { list.appendChild(el('div', 'empty', EMPTY[key] || 'No data for this period')); return; }
 
-    const goal = key === 'goals';
+    const goal = key === 'goals', props = key === 'props';
     const head = el('div', 'list-head');
     const hc = el('span', 'cols');
     if (goal) hc.append(el('span', null, 'Visitors'), el('span', null, 'Events'), el('span', null, 'Conv.'));
+    else if (props) hc.append(el('span', null, 'Visitors'), el('span', null, 'Events'));
     else hc.append(el('span', null, 'Visitors'));
     head.append(el('span', null, { pages: 'Page', entry_pages: 'Entry page', exit_pages: 'Exit page', countries: 'Country', regions: 'Region', cities: 'City',
-      channels: 'Channel', sources: 'Source', campaigns: 'Campaign', devices: 'Device', browsers: 'Browser', os: 'OS', goals: 'Goal' }[key]), hc);
+      channels: 'Channel', sources: 'Source', campaigns: 'Campaign', devices: 'Device', browsers: 'Browser', os: 'OS', goals: 'Goal', props: 'Value' }[key]), hc);
     list.appendChild(head);
 
     const open = state.expanded[key];
     const max = rows[0].visitors || 1;
     rows.slice(0, open ? 50 : 8).forEach(r => {
       const row = el('button', 'row'); row.type = 'button';
-      const filterKey = FILTER_OF[key];
+      const filterKey = props ? 'prop:' + d.prop : FILTER_OF[key];
       const label = key === 'countries' ? countryName(r.label) : r.label;
       row.title = 'Filter by ' + label;
       const fill = el('span', 'fill'); fill.style.width = (r.visitors / max) * 100 + '%';
@@ -404,6 +533,7 @@
       const cols = el('span', 'cols');
       cols.appendChild(el('span', null, fmtNum(r.visitors)));
       if (goal) cols.append(el('span', 'sub', fmtNum(r.events)), el('span', 'sub', r.cr + '%'));
+      if (props) cols.appendChild(el('span', 'sub', fmtNum(r.events)));
       row.append(fill, name, cols);
       row.addEventListener('click', () => { state.filters[filterKey] = r.label; refresh(); });
       list.appendChild(row);
@@ -430,6 +560,8 @@
     $('stats').classList.add('loading');
     const p = new URLSearchParams({ site: state.site, from: state.from, to: state.to,
       tzo: String(-new Date().getTimezoneOffset()), filters: JSON.stringify(state.filters) });
+    if (state.prop) p.set('prop', state.prop);
+    if (state.funnel) p.set('funnel', String(state.funnel));
     return api('/api/stats?' + p).then(d => {
       if (my !== seq) return;
       $('stats').classList.remove('loading');
@@ -461,11 +593,12 @@
       const want = select || state.site;
       state.site = sites.includes(want) ? want : sites[0];
       sel.value = state.site;
-      refresh();
+      loadFunnels().then(refresh);
     });
   }
   $('site').addEventListener('change', () => {
-    state.site = $('site').value; state.filters = {}; localStorage.setItem('site', state.site); refresh();
+    state.site = $('site').value; state.filters = {}; state.prop = null; localStorage.setItem('site', state.site);
+    loadFunnels().then(refresh);
   });
   $('add-site-btn').addEventListener('click', () => showAddSite(true));
   $('add-site-cancel').addEventListener('click', () => showAddSite(false));

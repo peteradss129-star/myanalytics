@@ -141,6 +141,19 @@ main.loading { opacity: .55; }
 .more { align-self: center; margin-top: auto; }
 .empty { color: var(--muted); padding: 28px 10px; text-align: center; margin: auto 0; }
 
+.panel-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.panel-tools select { padding-top: 5px; padding-bottom: 5px; }
+.row.static { cursor: default; }
+.step-num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--raise); border: 1px solid var(--line); font-size: 12px; font-weight: 700; flex: none; }
+.funnel .drop { color: var(--muted); font-size: 12.5px; padding: 2px 0 2px 42px; }
+.funnel-summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 12px 10px 0; border-top: 1px solid var(--line); }
+.funnel-summary b { font-size: 22px; letter-spacing: -.02em; }
+.funnel-form { display: grid; gap: 10px; }
+.funnel-form .steps { display: grid; gap: 8px; }
+.step-row { display: grid; grid-template-columns: auto 130px 1fr auto; gap: 8px; align-items: center; }
+.step-row select { padding-top: 8px; padding-bottom: 8px; font-weight: 500; }
+.form-actions { display: flex; gap: 8px; align-items: center; }
+.form-actions .spacer { flex: 1; }
 .setup { margin-top: 16px; }
 .snippet-row { display: flex; gap: 8px; align-items: flex-start; }
 pre { flex: 1; margin: 0; background: var(--raise); border: 1px solid var(--line); padding: 12px; border-radius: 12px; overflow: auto; }

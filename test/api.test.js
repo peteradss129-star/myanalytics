@@ -30,9 +30,9 @@ async function req(p, { method = 'GET', body, cookie, origin } = {}) {
   return { status: r.status, data, cookie: sc && sc.split(';')[0], location: r.headers.get('location') };
 }
 
-const event = (domain, n = 'pageview', { path = '/', r = null, ua = UA } = {}) =>
+const event = (domain, n = 'pageview', { path = '/', r = null, ua = UA, p = null } = {}) =>
   fetch(base + '/e', { method: 'POST', headers: { 'User-Agent': ua, 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ n, u: `https://${domain}${path}`, d: domain, r }) }).then(x => ({ status: x.status }));
+    body: JSON.stringify({ n, u: `https://${domain}${path}`, d: domain, r, p }) }).then(x => ({ status: x.status }));
 
 test('normalizes domains', () => {
   assert.equal(normalizeDomain('https://www.Example.com/path?x=1'), 'example.com');
@@ -181,6 +181,73 @@ test('stores region and city and shows them by country', async () => {
   const f = (await req('/api/stats?site=geo.com&filters=' + encodeURIComponent(JSON.stringify({ city: 'Mangaluru' })), { cookie: alice })).data;
   assert.equal(f.visitors, 1);
   await req('/api/sites?domain=geo.com', { method: 'DELETE', cookie: alice });
+});
+
+test('custom properties: breakdown and filter', async () => {
+  await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'props.com' } });
+  const a = 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36';
+  const b = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Firefox/120.0';
+  await event('props.com', 'pageview', { ua: a });
+  await event('props.com', 'Signup', { ua: a, p: { plan: 'Pro', seats: 3, nested: { x: 1 }, 'bad"key': 'x' } });
+  await event('props.com', 'pageview', { ua: b });
+  await event('props.com', 'Signup', { ua: b, p: { plan: 'Free' } });
+
+  const s = (await req('/api/stats?site=props.com', { cookie: alice })).data;
+  assert.deepEqual(s.prop_keys, ['plan', 'seats']);
+  assert.equal(s.prop, 'plan');
+  assert.deepEqual(s.props.map(r => r.label).sort(), ['Free', 'Pro']);
+  const seats = (await req('/api/stats?site=props.com&prop=seats', { cookie: alice })).data;
+  assert.deepEqual(seats.props, [{ label: '3', visitors: 1, events: 1 }]);
+
+  const f = (await req('/api/stats?site=props.com&filters=' + encodeURIComponent(JSON.stringify({ 'prop:plan': 'Pro' })), { cookie: alice })).data;
+  assert.equal(f.visitors, 1);
+  assert.equal(f.pageviews, 1);
+  const bad = (await req('/api/stats?site=props.com&filters=' + encodeURIComponent(JSON.stringify({ 'prop:x") = 1 OR (1': '1' })), { cookie: alice })).data;
+  assert.equal(bad.visitors, 2);
+});
+
+test('funnels: create, compute in order, delete', async () => {
+  await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'funnel.com' } });
+  const other = (await req('/api/signup', { method: 'POST', body: { email: 'mallory@example.com', password: 'mallory-pass' } })).cookie;
+  const ua = n => `Mozilla/5.0 (Windows NT 10.0) Chrome/12${n}.0 Safari/537.36`;
+  // v0: / -> /pricing -> Signup  (completes)
+  await event('funnel.com', 'pageview', { path: '/', ua: ua(0) });
+  await event('funnel.com', 'pageview', { path: '/pricing', ua: ua(0) });
+  await event('funnel.com', 'Signup', { path: '/pricing', ua: ua(0) });
+  // v1: / -> /blog/post (drops after step 1)
+  await event('funnel.com', 'pageview', { path: '/', ua: ua(1) });
+  await event('funnel.com', 'pageview', { path: '/blog/post', ua: ua(1) });
+  // v2: /pricing before / (wrong order: only step 1 counts)
+  await event('funnel.com', 'pageview', { path: '/pricing', ua: ua(2) });
+  await event('funnel.com', 'pageview', { path: '/', ua: ua(2) });
+
+  const bad = await req('/api/funnels', { method: 'POST', cookie: alice, body: { site: 'funnel.com', name: 'x', steps: [{ type: 'page', value: '/' }] } });
+  assert.equal(bad.status, 400);
+  assert.equal((await req('/api/funnels', { method: 'POST', cookie: other, body: { site: 'funnel.com', name: 'x', steps: [] } })).status, 404);
+
+  const made = await req('/api/funnels', { method: 'POST', cookie: alice, body: { site: 'funnel.com', name: 'Signup flow',
+    steps: [{ type: 'page', value: '/' }, { type: 'page', value: '/pricing' }, { type: 'goal', value: 'Signup' }] } });
+  assert.equal(made.status, 201);
+  const blog = await req('/api/funnels', { method: 'POST', cookie: alice, body: { site: 'funnel.com', name: 'Blog',
+    steps: [{ type: 'page', value: '/' }, { type: 'page', value: '/blog/*' }] } });
+
+  const list = (await req('/api/funnels?site=funnel.com', { cookie: alice })).data;
+  assert.deepEqual(list.map(f => f.name), ['Blog', 'Signup flow']);
+  assert.equal((await req('/api/funnels?site=funnel.com', { cookie: other })).status, 404);
+
+  const s = (await req(`/api/stats?site=funnel.com&funnel=${made.data.id}`, { cookie: alice })).data;
+  assert.equal(s.funnel.name, 'Signup flow');
+  assert.deepEqual(s.funnel.steps.map(x => x.visitors), [3, 1, 1]);
+  const s2 = (await req(`/api/stats?site=funnel.com&funnel=${blog.data.id}`, { cookie: alice })).data;
+  assert.deepEqual(s2.funnel.steps.map(x => x.visitors), [3, 1]);
+  // Another user's funnel id gives nothing.
+  assert.equal((await req(`/api/stats?site=funnel.com&funnel=999`, { cookie: alice })).data.funnel, null);
+
+  assert.equal((await req(`/api/funnels?id=${made.data.id}`, { method: 'DELETE', cookie: other })).status, 404);
+  assert.equal((await req(`/api/funnels?id=${made.data.id}`, { method: 'DELETE', cookie: alice })).status, 200);
+  assert.deepEqual((await req('/api/funnels?site=funnel.com', { cookie: alice })).data.map(f => f.name), ['Blog']);
+  await req('/api/sites?domain=funnel.com', { method: 'DELETE', cookie: alice });
+  await req('/api/sites?domain=props.com', { method: 'DELETE', cookie: alice });
 });
 
 test('admin email claims the legacy sites with their old data', async () => {

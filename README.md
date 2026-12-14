@@ -22,6 +22,14 @@ Tests: `npm test`
 
 Custom event (goal) bhejne ke liye: `analytics('Signup')`
 
+Goal ke saath extra jaankari (properties) bhejne ke liye:
+
+```js
+analytics('Signup', { plan: 'Pro', billing: 'yearly' })
+```
+
+Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . : -` chal sakte hain, value text ya number ho sakti hai (200 characters tak).
+
 ## Settings (environment variables)
 
 | Variable | Kaam |
@@ -41,6 +49,8 @@ Custom event (goal) bhejne ke liye: `analytics('Signup')`
 - Filters: kisi bhi list ki row par click karo (page, source, country…), poora dashboard usi hisaab se badal jaata hai. Filter poori visit par lagta hai.
 - Channels (Organic Search, Social, Email, AI Assistants…), sources, UTM campaigns, top/entry/exit pages, world map, countries, regions, cities, devices, browsers, OS, goals (conversion rate ke saath).
 - Visit ka source uske pehle page se tay hota hai.
+- **Properties:** Goals panel ke Properties tab mein har property ki values aur unke visitors. Value par click karke filter.
+- **Funnels:** Goals panel ke Funnels tab se 2–8 steps ka funnel banao (page visit ya goal; `/blog/*` poore section se match karta hai). Ek hi visit mein steps sahi order mein hone chahiye. Har step par kitne visitors pahunche aur kitne chhod gaye, ye dikhta hai.
 - URL mein site, dates aur filters rehte hain, to link share karke wahi view khulta hai (login zaroori hai).
 
 ## Accounts
