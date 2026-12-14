@@ -305,6 +305,7 @@
   }
   let resizeTimer;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => lastData && chart(lastData), 120); });
+  window.addEventListener('themechange', () => lastData && chart(lastData));
 
   // ---------- Breakdown panels ----------
   const EMPTY = {

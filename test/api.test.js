@@ -288,6 +288,19 @@ test('account: trial, name, password change, delete', async () => {
   const upd = await req('/api/me', { method: 'PATCH', cookie: bob, body: { name: '  Bobby  ' } });
   assert.equal(upd.data.name, 'Bobby');
 
+  // Theme: saved per account, keeps the name, forces data-theme on pages, cookie for the login page.
+  assert.equal(me.theme, 'system');
+  const dark = await req('/api/me', { method: 'PATCH', cookie: bob, body: { theme: 'dark' } });
+  assert.equal(dark.data.theme, 'dark');
+  assert.equal(dark.data.name, 'Bobby');
+  assert.equal(dark.cookie, 'theme=dark');
+  assert.match((await req('/', { cookie: bob })).data, /<html lang="en" data-theme="dark">/);
+  assert.match((await req('/login', { cookie: 'theme=dark' })).data, /data-theme="dark"/);
+  assert.doesNotMatch((await req('/login', { cookie: 'theme=evil"><x' })).data, /data-theme/);
+  assert.equal((await req('/api/me', { method: 'PATCH', cookie: bob, body: { theme: 'pink' } })).status, 400);
+  await req('/api/me', { method: 'PATCH', cookie: bob, body: { theme: 'system' } });
+  assert.doesNotMatch((await req('/settings', { cookie: bob })).data, /data-theme/);
+
   const second = (await req('/api/login', { method: 'POST', body: { email: 'bob@example.com', password: 'bob-password' } })).cookie;
   assert.equal((await req('/api/password', { method: 'POST', cookie: bob, body: { current: 'wrong-one', password: 'new-password' } })).status, 400);
   assert.equal((await req('/api/password', { method: 'POST', cookie: bob, body: { current: 'bob-password', password: 'short' } })).status, 400);

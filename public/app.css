@@ -6,16 +6,25 @@
   --shadow: 0 1px 2px rgba(40, 30, 20, .05), 0 8px 24px rgba(40, 30, 20, .06);
   --radius: 18px;
 }
+/* Dark: follows the device unless the account forces a theme (data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --bg: #0E0F13; --card: #16171D; --raise: #1C1D24; --text: #EDECEA; --muted: #9C9AA3; --line: #272832;
     --accent: #F56A48; --accent-ink: #1A0E0A; --wash: rgba(245, 106, 72, .12); --wash-strong: rgba(245, 106, 72, .2);
     --prev: #77757E; --good: #4CC38A; --bad: #FF7B6E; --glow: rgba(245, 106, 72, .18);
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .25);
   }
 }
+:root[data-theme=dark] {
+  --bg: #0E0F13; --card: #16171D; --raise: #1C1D24; --text: #EDECEA; --muted: #9C9AA3; --line: #272832;
+  --accent: #F56A48; --accent-ink: #1A0E0A; --wash: rgba(245, 106, 72, .12); --wash-strong: rgba(245, 106, 72, .2);
+  --prev: #77757E; --good: #4CC38A; --bad: #FF7B6E; --glow: rgba(245, 106, 72, .18);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .25);
+}
 * { box-sizing: border-box; }
 html { color-scheme: light dark; }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
 body { margin: 0; font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
 .glow { position: fixed; inset: -30vh -10vw auto auto; width: 70vw; height: 70vh; background: radial-gradient(closest-side, var(--glow), transparent); pointer-events: none; z-index: 0; }
 .wrap { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; padding: 20px 20px 48px; }
@@ -210,3 +219,11 @@ pre { flex: 1; margin: 0; background: var(--raise); border: 1px solid var(--line
   .trial .sep, .trial b { display: none; }
   .legend { display: none; }
 }
+
+/* Theme switcher (account menu + settings) */
+.theme-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; margin: 2px 4px 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--raise); }
+.theme-switch button { border: 0; background: transparent; padding: 5px 8px; font-size: 12.5px; color: var(--muted); }
+.theme-switch button[aria-pressed=true] { background: var(--card); color: var(--text); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.menu-label { padding: 6px 10px 2px; font-size: 12px; }
+.settings .theme-switch { max-width: 360px; margin: 4px 0 0; }
+.settings .theme-switch button { padding: 8px 10px; font-size: 14px; }

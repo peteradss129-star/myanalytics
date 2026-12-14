@@ -91,6 +91,7 @@ db.exec(`
 {
   const cols = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
   if (!cols.has('name')) db.exec('ALTER TABLE users ADD COLUMN name TEXT');
+  if (!cols.has('theme')) db.exec('ALTER TABLE users ADD COLUMN theme TEXT');
 }
 
 // Register domains from the single-user version so their tracking keeps working.
@@ -295,7 +296,7 @@ function startLogin(req, res, userId) {
 function currentUser(req) {
   const token = cookies(req).sid;
   if (!token) return null;
-  return db.prepare(`SELECT u.id, u.email, u.name, u.created_at, u.pass FROM logins l JOIN users u ON u.id = l.user_id
+  return db.prepare(`SELECT u.id, u.email, u.name, u.theme, u.created_at, u.pass FROM logins l JOIN users u ON u.id = l.user_id
     WHERE l.token = ? AND l.expires > ?`).get(sha256(token), Date.now()) || null;
 }
 
@@ -365,11 +366,23 @@ async function handleLogin(req, res) {
   json(res, 200, { email: user.email });
 }
 
+// Theme: 'system' follows the device; 'light'/'dark' are forced. Stored per account, and also in a
+// plain (non-secret) cookie so the login page matches after logging out.
+const THEMES = ['system', 'light', 'dark'];
+const themeOf = v => (THEMES.includes(v) ? v : 'system');
+function themeCookie(req, theme) {
+  const secure = isHttps(req) ? '; Secure' : '';
+  return theme === 'system' ? `theme=; Path=/; Max-Age=0; SameSite=Lax${secure}`
+    : `theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+}
+const withTheme = (html, theme) => (theme === 'light' || theme === 'dark')
+  ? html.replace('<html lang="en">', `<html lang="en" data-theme="${theme}">`) : html;
+
 function accountInfo(user) {
   const owner = !!ADMIN_EMAIL && user.email === ADMIN_EMAIL;
   const trialEnds = user.created_at + TRIAL_DAYS * DAY;
   return {
-    email: user.email, name: user.name || null, created_at: user.created_at,
+    email: user.email, name: user.name || null, created_at: user.created_at, theme: themeOf(user.theme),
     plan: owner ? 'owner' : 'trial',
     trial_ends: owner ? null : trialEnds,
     trial_days_left: owner ? null : Math.max(0, Math.ceil((trialEnds - Date.now()) / DAY)),
@@ -380,9 +393,16 @@ function accountInfo(user) {
 async function handleUpdateAccount(req, res, user) {
   const body = await readJson(req);
   if (!body) return json(res, 400, { error: 'Bad request' });
-  const name = String(body.name || '').trim().slice(0, 60) || null;
-  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, user.id);
-  json(res, 200, accountInfo({ ...user, name }));
+  const next = { ...user };
+  if ('name' in body) next.name = String(body.name || '').trim().slice(0, 60) || null;
+  if ('theme' in body) {
+    if (!THEMES.includes(body.theme)) return json(res, 400, { error: 'Unknown theme' });
+    next.theme = body.theme;
+  }
+  db.prepare('UPDATE users SET name = ?, theme = ? WHERE id = ?').run(next.name, next.theme, user.id);
+  const headers = {};
+  if ('theme' in body) headers['Set-Cookie'] = themeCookie(req, next.theme);
+  json(res, 200, accountInfo(next), headers);
 }
 
 async function handleChangePassword(req, res, user) {
@@ -826,15 +846,15 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/login' || p === '/signup') {
       if (user) return redirect(res, '/');
-      return send(res, 200, authHtml, HTML, SECURITY_HEADERS);
+      return send(res, 200, withTheme(authHtml, themeOf(cookies(req).theme)), HTML, SECURITY_HEADERS);
     }
     if (p === '/settings') {
       if (!user) return redirect(res, '/login');
-      return send(res, 200, settingsHtml, HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
+      return send(res, 200, withTheme(settingsHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
     }
     if (p === '/' || p === '/index.html') {
       if (!user) return redirect(res, '/login');
-      return send(res, 200, dashboardHtml, HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
+      return send(res, 200, withTheme(dashboardHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
     }
 
     if (p.startsWith('/api/')) {

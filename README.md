@@ -12,7 +12,7 @@ npm start
 
 Phir browser mein `http://localhost:8000/signup` kholiye, account banaiye aur **+ Add site** se apni website jodiye. Har user ko sirf apni sites dikhti hain.
 
-Upar right corner me trial pill ("30 trial days left") aur account menu hai. **Account settings** (`/settings`) me naam badalna, password badalna, plan/trial dekhna aur account delete karna hota hai. `ADMIN_EMAIL` wale owner account par trial pill nahi dikhta.
+Upar right corner me trial pill ("30 trial days left") aur account menu hai. **Account settings** (`/settings`) me naam badalna, password badalna, theme (Auto / Light / Dark) chunna, plan/trial dekhna aur account delete karna hota hai. Theme account menu se bhi badal sakte hain, aur ye account me save hoti hai. `ADMIN_EMAIL` wale owner account par trial pill nahi dikhta.
 
 Tests: `npm test`
 

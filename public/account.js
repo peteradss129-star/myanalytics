@@ -46,6 +46,29 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   $('logout').addEventListener('click', () => api('/api/logout', { method: 'POST' }).then(() => { location.href = '/login'; }));
 
+  // Theme: apply at once, then save to the account. Pages redraw charts on 'themechange'.
+  const root = document.documentElement;
+  const mark = theme => document.querySelectorAll('[data-set-theme]').forEach(b =>
+    b.setAttribute('aria-pressed', String(b.dataset.setTheme === theme)));
+  function applyTheme(theme) {
+    if (theme === 'light' || theme === 'dark') root.dataset.theme = theme; else delete root.dataset.theme;
+    mark(theme);
+    window.dispatchEvent(new Event('themechange'));
+  }
+  mark(root.dataset.theme || 'system');
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-set-theme]');
+    if (!b) return;
+    const theme = b.dataset.setTheme, before = root.dataset.theme || 'system';
+    if (theme === before) return;
+    applyTheme(theme);
+    const msg = document.getElementById('theme-msg');
+    api('/api/me', { method: 'PATCH', body: JSON.stringify({ theme }) })
+      .then(() => { if (msg) { msg.className = 'note'; msg.textContent = 'Saved'; } })
+      .catch(err => { applyTheme(before); if (msg) { msg.className = 'note bad'; msg.textContent = err.message; } });
+  }, true); // capture: the account menu stops click propagation
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => window.dispatchEvent(new Event('themechange')));
+
   const me = api('/api/me').then(d => { render(d); return d; });
   window.Account = { me, api, render };
 })();
