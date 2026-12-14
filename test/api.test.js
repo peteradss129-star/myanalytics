@@ -9,8 +9,10 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analytics-test-'));
 process.env.DB_PATH = path.join(dir, 'test.db');
 process.env.SITES = 'legacy.com';
 process.env.ADMIN_EMAIL = 'owner@example.com';
+process.env.BASE_URL = 'https://stats.example.com';
 
-const { server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
+const mailer = require('../mailer');
+const { resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
 let base;
 
 before(() => new Promise(r => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r(); })));
@@ -328,4 +330,49 @@ test('settings page needs a login', async () => {
 test('logout ends the session', async () => {
   assert.equal((await req('/api/logout', { method: 'POST', cookie: alice })).status, 200);
   assert.equal((await req('/api/me', { cookie: alice })).status, 401);
+});
+
+test('password reset by email', async () => {
+  resetRateLimits();
+  const sent = [];
+  const realSend = mailer.send;
+  mailer.send = async m => { sent.push(m); return 'test'; };
+  try {
+    await req('/api/signup', { method: 'POST', body: { email: 'rita@example.com', password: 'rita-password' } });
+    const rita = (await req('/api/login', { method: 'POST', body: { email: 'rita@example.com', password: 'rita-password' } })).cookie;
+
+    // Same answer for unknown emails, and no email goes out.
+    assert.equal((await req('/api/forgot', { method: 'POST', body: { email: 'nobody@example.com' } })).status, 200);
+    assert.equal(sent.length, 0);
+    assert.equal((await req('/api/forgot', { method: 'POST', body: { email: 'not-an-email' } })).status, 400);
+
+    assert.equal((await req('/api/forgot', { method: 'POST', body: { email: ' Rita@Example.com ' } })).status, 200);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'rita@example.com');
+    const link = sent[0].text.match(/https:\/\/stats\.example\.com\/reset\?token=([\w-]+)/);
+    assert.ok(link, 'email links to BASE_URL, never the Host header');
+    const token = link[1];
+
+    // A second request within a minute sends nothing more.
+    await req('/api/forgot', { method: 'POST', body: { email: 'rita@example.com' } });
+    assert.equal(sent.length, 1);
+
+    assert.equal((await req('/api/reset', { method: 'POST', body: { token: 'made-up', password: 'brand-new-pass' } })).status, 400);
+    assert.equal((await req('/api/reset', { method: 'POST', body: { token, password: 'short' } })).status, 400);
+    const ok = await req('/api/reset', { method: 'POST', body: { token, password: 'brand-new-pass' } });
+    assert.equal(ok.status, 200);
+    assert.match(ok.cookie, /^sid=/);
+    assert.equal((await req('/api/me', { cookie: ok.cookie })).status, 200);   // logged in right away
+    assert.equal((await req('/api/me', { cookie: rita })).status, 401);        // other devices logged out
+    assert.equal((await req('/api/reset', { method: 'POST', body: { token, password: 'again-new-pass' } })).status, 400); // one use
+    assert.equal((await req('/api/login', { method: 'POST', body: { email: 'rita@example.com', password: 'rita-password' } })).status, 401);
+    assert.equal((await req('/api/login', { method: 'POST', body: { email: 'rita@example.com', password: 'brand-new-pass' } })).status, 200);
+
+    const page = await fetch(base + '/reset?token=x', { headers: { 'User-Agent': UA } });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal((await req('/forgot')).status, 200);
+  } finally {
+    mailer.send = realSend;
+  }
 });

@@ -14,6 +14,17 @@ Phir browser mein `http://localhost:8000/signup` kholiye, account banaiye aur **
 
 Upar right corner me trial pill ("30 trial days left") aur account menu hai. **Account settings** (`/settings`) me naam badalna, password badalna, theme (Auto / Light / Dark) chunna, plan/trial dekhna aur account delete karna hota hai. Theme account menu se bhi badal sakte hain, aur ye account me save hoti hai. `ADMIN_EMAIL` wale owner account par trial pill nahi dikhta.
 
+Password bhool gaye to login page par **Forgot password?** se email par reset link aata hai. Link 1 ghante chalta hai aur ek hi baar kaam karta hai. Password badalte hi baaki saare devices logout ho jaate hain.
+
+### Email setup (password reset ke liye)
+
+DigitalOcean jaise hosts naye server par SMTP band rakhte hain, isliye email HTTP API se jaata hai:
+
+- **Brevo** (300 email/din free): brevo.com par account banaiye, *Senders* me apna email verify kijiye, *SMTP & API → API keys* se key banaiye. `.env` me `MAIL_FROM` (verify kiya hua email) aur `BREVO_API_KEY` daaliye.
+- **Resend** (3000 email/mahina free): resend.com par apna domain verify kijiye (DNS records), API key banaiye. `.env` me `MAIL_FROM=no-reply@aapkidomain.com` aur `RESEND_API_KEY` daaliye.
+
+Key na ho to reset link server log me print hota hai: `docker compose logs analytics | grep reset`
+
 Tests: `npm test`
 
 ## Website par lagana
@@ -45,6 +56,9 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 | `HELP_URL` | Account menu me "Help center" link (sirf https) |
 | `FEEDBACK_URL` | Account menu me "Feature requests" link (sirf https) |
 | `SUPPORT_EMAIL` | Account menu me "Contact support" (mailto) |
+| `MAIL_FROM` | Password reset email kis address se jaaye, jaise `no-reply@aapkidomain.com` |
+| `RESEND_API_KEY` / `BREVO_API_KEY` | Email bhejne wali service ki API key (dono me se ek) |
+| `BASE_URL` | Email ke links me lagne wala address. Khali ho to `https://DOMAIN` use hota hai |
 | `SITES` | Purane single-user version ke liye. Ye domains bina owner ke register ho jaate hain aur `ADMIN_EMAIL` ko mil jaate hain |
 | `TRUST_PROXY=1` | Server nginx ya Cloudflare ke peeche chal raha ho to ise set kijiye, taaki asli IP mile |
 

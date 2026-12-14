@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const geoip = require('./geoip');
+const mailer = require('./mailer');
 
 const PORT = Number(process.env.PORT || 8000);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'analytics.db');
@@ -26,6 +27,13 @@ const LINKS = {
   support: /^[^\s@"'<>]+@[^\s@"'<>]+\.[a-z]{2,}$/i.test(process.env.SUPPORT_EMAIL || '') ? process.env.SUPPORT_EMAIL : null,
 };
 const LOGIN_TTL_MS = 30 * 864e5;
+const RESET_TTL_MS = 60 * 60_000;
+// Public address of this server, used in emailed links. Never taken from the request's Host
+// header, so nobody can make a reset email point to their own site.
+const BASE_URL = (() => {
+  const v = (process.env.BASE_URL || (process.env.DOMAIN ? `https://${process.env.DOMAIN}` : '')).trim().replace(/\/+$/, '');
+  return /^https?:\/\/[^\s"'<>/]+$/.test(v) ? v : `http://localhost:${process.env.PORT || 8000}`;
+})();
 // Set to 1 when running behind a reverse proxy (nginx, Cloudflare) so the real IP is used.
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
@@ -78,6 +86,13 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_funnels_domain ON funnels(domain);
+  CREATE TABLE IF NOT EXISTS resets (
+    token TEXT PRIMARY KEY,       -- sha256 of the emailed token
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_resets_user ON resets(user_id);
 `);
 
 // Columns added after the first release.
@@ -318,6 +333,7 @@ function tooManyAttempts(ip) {
 setInterval(() => {
   const now = Date.now();
   db.prepare('DELETE FROM logins WHERE expires <= ?').run(now);
+  db.prepare('DELETE FROM resets WHERE expires <= ?').run(now);
   for (const [k, a] of attempts) if (now > a.reset) attempts.delete(k);
 }, 60 * 60_000).unref();
 
@@ -364,6 +380,62 @@ async function handleLogin(req, res) {
   claimLegacySites(user);
   startLogin(req, res, user.id);
   json(res, 200, { email: user.email });
+}
+
+// ---------- Password reset ----------
+// Always answers the same way, so the form can't be used to find out who has an account.
+async function handleForgot(req, res) {
+  if (tooManyAttempts(clientIp(req))) return json(res, 429, { error: 'Too many attempts. Try again in 15 minutes.' });
+  const body = await readJson(req);
+  if (!body) return json(res, 400, { error: 'Bad request' });
+  const email = String(body.email || '').trim().toLowerCase();
+  if (email.length > 254 || !EMAIL_RE.test(email)) return json(res, 400, { error: 'Enter a valid email address.' });
+  const user = db.prepare('SELECT id, email FROM users WHERE email = ?').get(email);
+  const now = Date.now();
+  // At most one email a minute per account.
+  if (user && !db.prepare('SELECT 1 FROM resets WHERE user_id = ? AND created_at > ?').get(user.id, now - 60_000)) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    db.prepare('INSERT INTO resets(token, user_id, created_at, expires) VALUES (?, ?, ?, ?)')
+      .run(sha256(token), user.id, now, now + RESET_TTL_MS);
+    mailer.send(resetEmail(user.email, `${BASE_URL}/reset?token=${token}`))
+      .catch(e => console.error('Could not send the password reset email:', e.message));
+  }
+  json(res, 200, { ok: true });
+}
+
+function resetEmail(to, link) {
+  const app = APP_NAME, h = escapeHtml;
+  return {
+    to, fromName: app,
+    subject: `Reset your ${app} password`,
+    text: `Someone (hopefully you) asked to reset the password of your ${app} account.\n\n` +
+      `Open this link to choose a new password. It works once and expires in 1 hour:\n${link}\n\n` +
+      `If you didn't ask for this, ignore this email. Your password stays the same.`,
+    html: `<div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#1D1B18;max-width:480px">
+<p>Someone (hopefully you) asked to reset the password of your <b>${h(app)}</b> account.</p>
+<p><a href="${h(link)}" style="display:inline-block;background:#D9502F;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:999px">Choose a new password</a></p>
+<p style="color:#6E6A63;font-size:13px">The link works once and expires in 1 hour. If the button doesn't work, copy this into your browser:<br>${h(link)}</p>
+<p style="color:#6E6A63;font-size:13px">If you didn't ask for this, ignore this email. Your password stays the same.</p>
+</div>`,
+  };
+}
+
+async function handleReset(req, res) {
+  if (tooManyAttempts(clientIp(req))) return json(res, 429, { error: 'Too many attempts. Try again in 15 minutes.' });
+  const body = await readJson(req);
+  if (!body) return json(res, 400, { error: 'Bad request' });
+  const password = String(body.password || '');
+  if (password.length < 8 || password.length > 200) return json(res, 400, { error: 'Password must be at least 8 characters.' });
+  const row = db.prepare('SELECT user_id FROM resets WHERE token = ? AND expires > ?')
+    .get(sha256(String(body.token || '')), Date.now());
+  if (!row) return json(res, 400, { error: 'This reset link is invalid or has expired. Ask for a new one.' });
+  const pass = await hashPassword(password);
+  db.prepare('UPDATE users SET pass = ? WHERE id = ?').run(pass, row.user_id);
+  // Every old link and every logged-in device stops working; this browser gets a fresh login.
+  db.prepare('DELETE FROM resets WHERE user_id = ?').run(row.user_id);
+  db.prepare('DELETE FROM logins WHERE user_id = ?').run(row.user_id);
+  startLogin(req, res, row.user_id);
+  json(res, 200, { ok: true });
 }
 
 // Theme: 'system' follows the device; 'light'/'dark' are forced. Stored per account, and also in a
@@ -413,6 +485,7 @@ async function handleChangePassword(req, res, user) {
   const password = String(body.password || '');
   if (password.length < 8 || password.length > 200) return json(res, 400, { error: 'New password must be at least 8 characters.' });
   db.prepare('UPDATE users SET pass = ? WHERE id = ?').run(await hashPassword(password), user.id);
+  db.prepare('DELETE FROM resets WHERE user_id = ?').run(user.id);
   // Log out every other device; keep this one.
   db.prepare('DELETE FROM logins WHERE user_id = ? AND token != ?').run(user.id, sha256(cookies(req).sid || ''));
   json(res, 200, { ok: true });
@@ -432,6 +505,7 @@ async function handleDeleteAccount(req, res, user) {
     }
     db.prepare('DELETE FROM sites WHERE user_id = ?').run(user.id);
     db.prepare('DELETE FROM logins WHERE user_id = ?').run(user.id);
+    db.prepare('DELETE FROM resets WHERE user_id = ?').run(user.id);
     db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
@@ -844,6 +918,10 @@ const server = http.createServer(async (req, res) => {
 
     const user = currentUser(req);
 
+    if (p === '/forgot' || p === '/reset') {
+      return send(res, 200, withTheme(authHtml, themeOf(cookies(req).theme)), HTML,
+        { ...SECURITY_HEADERS, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
+    }
     if (p === '/login' || p === '/signup') {
       if (user) return redirect(res, '/');
       return send(res, 200, withTheme(authHtml, themeOf(cookies(req).theme)), HTML, SECURITY_HEADERS);
@@ -861,6 +939,8 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== 'GET' && !sameOrigin(req)) return json(res, 403, { error: 'Bad origin' });
       if (p === '/api/signup' && req.method === 'POST') return await handleSignup(req, res);
       if (p === '/api/login' && req.method === 'POST') return await handleLogin(req, res);
+      if (p === '/api/forgot' && req.method === 'POST') return await handleForgot(req, res);
+      if (p === '/api/reset' && req.method === 'POST') return await handleReset(req, res);
       if (p === '/api/logout' && req.method === 'POST') return handleLogout(req, res);
 
       if (!user) return json(res, 401, { error: 'Not logged in' });
@@ -927,4 +1007,4 @@ if (require.main === module) {
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, sourceFrom, sourceName, channelOf, normalizeDomain };
+module.exports = { server, db, parseUA, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };

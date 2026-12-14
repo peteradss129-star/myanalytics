@@ -227,3 +227,9 @@ pre { flex: 1; margin: 0; background: var(--raise); border: 1px solid var(--line
 .menu-label { padding: 6px 10px 2px; font-size: 12px; }
 .settings .theme-switch { max-width: 360px; margin: 4px 0 0; }
 .settings .theme-switch button { padding: 8px 10px; font-size: 14px; }
+
+/* Forgot / reset password */
+.auth .label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.auth .label-row a { font-size: 13px; font-weight: 600; text-decoration: none; }
+.auth .label-row a:hover { text-decoration: underline; }
+.auth .done { margin: 18px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--wash); line-height: 1.5; }
