@@ -17,6 +17,14 @@ const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 const SIGNUPS_OPEN = process.env.SIGNUPS !== 'closed';
 // Product name shown in the dashboard and login pages.
 const APP_NAME = (process.env.APP_NAME || 'Analytics').slice(0, 40);
+const TRIAL_DAYS = Math.max(0, Number(process.env.TRIAL_DAYS || 30));
+// Links in the account menu; each is hidden when not set.
+const httpsUrl = v => (/^https:\/\/[^\s"'<>]+$/.test(v || '') ? v : null);
+const LINKS = {
+  help: httpsUrl(process.env.HELP_URL),
+  feedback: httpsUrl(process.env.FEEDBACK_URL),
+  support: /^[^\s@"'<>]+@[^\s@"'<>]+\.[a-z]{2,}$/i.test(process.env.SUPPORT_EMAIL || '') ? process.env.SUPPORT_EMAIL : null,
+};
 const LOGIN_TTL_MS = 30 * 864e5;
 // Set to 1 when running behind a reverse proxy (nginx, Cloudflare) so the real IP is used.
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
@@ -78,6 +86,11 @@ db.exec(`
   for (const c of ['utm_medium', 'utm_campaign', 'channel', 'region', 'city', 'props']) {
     if (!cols.has(c)) db.exec(`ALTER TABLE events ADD COLUMN ${c} TEXT`);
   }
+}
+
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
+  if (!cols.has('name')) db.exec('ALTER TABLE users ADD COLUMN name TEXT');
 }
 
 // Register domains from the single-user version so their tracking keeps working.
@@ -282,7 +295,7 @@ function startLogin(req, res, userId) {
 function currentUser(req) {
   const token = cookies(req).sid;
   if (!token) return null;
-  return db.prepare(`SELECT u.id, u.email FROM logins l JOIN users u ON u.id = l.user_id
+  return db.prepare(`SELECT u.id, u.email, u.name, u.created_at, u.pass FROM logins l JOIN users u ON u.id = l.user_id
     WHERE l.token = ? AND l.expires > ?`).get(sha256(token), Date.now()) || null;
 }
 
@@ -329,8 +342,9 @@ async function handleSignup(req, res) {
   if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
     return json(res, 409, { error: 'An account with this email already exists. Log in instead.' });
   }
-  const r = db.prepare('INSERT INTO users(email, pass, created_at) VALUES (?, ?, ?)')
-    .run(email, await hashPassword(password), Date.now());
+  const name = String(body.name || '').trim().slice(0, 60) || null;
+  const r = db.prepare('INSERT INTO users(email, pass, created_at, name) VALUES (?, ?, ?, ?)')
+    .run(email, await hashPassword(password), Date.now(), name);
   const user = { id: Number(r.lastInsertRowid), email };
   claimLegacySites(user);
   startLogin(req, res, user.id);
@@ -349,6 +363,60 @@ async function handleLogin(req, res) {
   claimLegacySites(user);
   startLogin(req, res, user.id);
   json(res, 200, { email: user.email });
+}
+
+function accountInfo(user) {
+  const owner = !!ADMIN_EMAIL && user.email === ADMIN_EMAIL;
+  const trialEnds = user.created_at + TRIAL_DAYS * DAY;
+  return {
+    email: user.email, name: user.name || null, created_at: user.created_at,
+    plan: owner ? 'owner' : 'trial',
+    trial_ends: owner ? null : trialEnds,
+    trial_days_left: owner ? null : Math.max(0, Math.ceil((trialEnds - Date.now()) / DAY)),
+    links: LINKS,
+  };
+}
+
+async function handleUpdateAccount(req, res, user) {
+  const body = await readJson(req);
+  if (!body) return json(res, 400, { error: 'Bad request' });
+  const name = String(body.name || '').trim().slice(0, 60) || null;
+  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, user.id);
+  json(res, 200, accountInfo({ ...user, name }));
+}
+
+async function handleChangePassword(req, res, user) {
+  if (tooManyAttempts(clientIp(req))) return json(res, 429, { error: 'Too many attempts. Try again in 15 minutes.' });
+  const body = await readJson(req);
+  if (!body) return json(res, 400, { error: 'Bad request' });
+  if (!(await verifyPassword(String(body.current || ''), user.pass))) return json(res, 400, { error: 'Your current password is wrong.' });
+  const password = String(body.password || '');
+  if (password.length < 8 || password.length > 200) return json(res, 400, { error: 'New password must be at least 8 characters.' });
+  db.prepare('UPDATE users SET pass = ? WHERE id = ?').run(await hashPassword(password), user.id);
+  // Log out every other device; keep this one.
+  db.prepare('DELETE FROM logins WHERE user_id = ? AND token != ?').run(user.id, sha256(cookies(req).sid || ''));
+  json(res, 200, { ok: true });
+}
+
+async function handleDeleteAccount(req, res, user) {
+  if (tooManyAttempts(clientIp(req))) return json(res, 429, { error: 'Too many attempts. Try again in 15 minutes.' });
+  const body = await readJson(req);
+  if (!body || !(await verifyPassword(String(body.password || ''), user.pass))) {
+    return json(res, 400, { error: 'Your password is wrong.' });
+  }
+  db.exec('BEGIN');
+  try {
+    for (const { domain } of db.prepare('SELECT domain FROM sites WHERE user_id = ?').all(user.id)) {
+      db.prepare('DELETE FROM events WHERE domain = ?').run(domain);
+      db.prepare('DELETE FROM funnels WHERE domain = ?').run(domain);
+    }
+    db.prepare('DELETE FROM sites WHERE user_id = ?').run(user.id);
+    db.prepare('DELETE FROM logins WHERE user_id = ?').run(user.id);
+    db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  res.setHeader('Set-Cookie', 'sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  json(res, 200, { ok: true });
 }
 
 function handleLogout(req, res) {
@@ -725,9 +793,12 @@ const escapeHtml = v => v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;',
 const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NAME));
 const dashboardHtml = page('index.html');
 const authHtml = page('auth.html');
+const settingsHtml = page('settings.html');
 const ASSETS = {
   '/dashboard.js': [pub('dashboard.js'), 'application/javascript; charset=utf-8'],
   '/auth.js': [pub('auth.js'), 'application/javascript; charset=utf-8'],
+  '/account.js': [pub('account.js'), 'application/javascript; charset=utf-8'],
+  '/settings.js': [pub('settings.js'), 'application/javascript; charset=utf-8'],
   '/app.css': [pub('app.css'), 'text/css; charset=utf-8'],
   '/logo.svg': [pub('logo.svg'), 'image/svg+xml'],
   '/world.json': [pub('world.json'), 'application/json'],
@@ -757,6 +828,10 @@ const server = http.createServer(async (req, res) => {
       if (user) return redirect(res, '/');
       return send(res, 200, authHtml, HTML, SECURITY_HEADERS);
     }
+    if (p === '/settings') {
+      if (!user) return redirect(res, '/login');
+      return send(res, 200, settingsHtml, HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
+    }
     if (p === '/' || p === '/index.html') {
       if (!user) return redirect(res, '/login');
       return send(res, 200, dashboardHtml, HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
@@ -769,7 +844,12 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/logout' && req.method === 'POST') return handleLogout(req, res);
 
       if (!user) return json(res, 401, { error: 'Not logged in' });
-      if (p === '/api/me') return json(res, 200, { email: user.email });
+      if (p === '/api/me') {
+        if (req.method === 'GET') return json(res, 200, accountInfo(user));
+        if (req.method === 'PATCH') return await handleUpdateAccount(req, res, user);
+        if (req.method === 'DELETE') return await handleDeleteAccount(req, res, user);
+      }
+      if (p === '/api/password' && req.method === 'POST') return await handleChangePassword(req, res, user);
       if (p === '/api/sites') {
         if (req.method === 'GET') return json(res, 200, userSites(user));
         if (req.method === 'POST') return await handleAddSite(req, res, user);

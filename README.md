@@ -12,6 +12,8 @@ npm start
 
 Phir browser mein `http://localhost:8000/signup` kholiye, account banaiye aur **+ Add site** se apni website jodiye. Har user ko sirf apni sites dikhti hain.
 
+Upar right corner me trial pill ("30 trial days left") aur account menu hai. **Account settings** (`/settings`) me naam badalna, password badalna, plan/trial dekhna aur account delete karna hota hai. `ADMIN_EMAIL` wale owner account par trial pill nahi dikhta.
+
 Tests: `npm test`
 
 ## Website par lagana
@@ -39,6 +41,10 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 | `APP_NAME` | Product ka naam jo dashboard aur login page par dikhta hai (default: Analytics) |
 | `ADMIN_EMAIL` | Is email wale account ko purani (bina owner wali) sites aur unka data mil jata hai |
 | `SIGNUPS` | `closed` karne par naye account nahi bante (default: open) |
+| `TRIAL_DAYS` | Naye account ka free trial kitne din ka ho (default: 30). Header me "N trial days left" pill dikhta hai |
+| `HELP_URL` | Account menu me "Help center" link (sirf https) |
+| `FEEDBACK_URL` | Account menu me "Feature requests" link (sirf https) |
+| `SUPPORT_EMAIL` | Account menu me "Contact support" (mailto) |
 | `SITES` | Purane single-user version ke liye. Ye domains bina owner ke register ho jaate hain aur `ADMIN_EMAIL` ko mil jaate hain |
 | `TRUST_PROXY=1` | Server nginx ya Cloudflare ke peeche chal raha ho to ise set kijiye, taaki asli IP mile |
 

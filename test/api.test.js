@@ -275,6 +275,43 @@ test('deleting a site removes its data and stops tracking', async () => {
   assert.equal((await event('alice-shop.com')).status, 403);
 });
 
+test('account: trial, name, password change, delete', async () => {
+  const su = await req('/api/signup', { method: 'POST', body: { email: 'bob@example.com', password: 'bob-password', name: 'Bob Builder' } });
+  const bob = su.cookie;
+  const me = (await req('/api/me', { cookie: bob })).data;
+  assert.equal(me.name, 'Bob Builder');
+  assert.equal(me.plan, 'trial');
+  assert.equal(me.trial_days_left, 30);
+  assert.equal(me.pass, undefined);
+  assert.equal((await req('/api/me', { cookie: owner })).data.plan, 'owner');
+
+  const upd = await req('/api/me', { method: 'PATCH', cookie: bob, body: { name: '  Bobby  ' } });
+  assert.equal(upd.data.name, 'Bobby');
+
+  const second = (await req('/api/login', { method: 'POST', body: { email: 'bob@example.com', password: 'bob-password' } })).cookie;
+  assert.equal((await req('/api/password', { method: 'POST', cookie: bob, body: { current: 'wrong-one', password: 'new-password' } })).status, 400);
+  assert.equal((await req('/api/password', { method: 'POST', cookie: bob, body: { current: 'bob-password', password: 'short' } })).status, 400);
+  assert.equal((await req('/api/password', { method: 'POST', cookie: bob, body: { current: 'bob-password', password: 'new-password' } })).status, 200);
+  assert.equal((await req('/api/me', { cookie: bob })).status, 200);       // this device stays logged in
+  assert.equal((await req('/api/me', { cookie: second })).status, 401);    // others are logged out
+  assert.equal((await req('/api/login', { method: 'POST', body: { email: 'bob@example.com', password: 'bob-password' } })).status, 401);
+
+  await req('/api/sites', { method: 'POST', cookie: bob, body: { domain: 'bob.com' } });
+  await event('bob.com');
+  assert.equal((await req('/api/me', { method: 'DELETE', cookie: bob, body: { password: 'bob-password' } })).status, 400);
+  assert.equal((await req('/api/me', { method: 'DELETE', cookie: bob, body: { password: 'new-password' } })).status, 200);
+  assert.equal((await req('/api/me', { cookie: bob })).status, 401);
+  assert.equal((await event('bob.com')).status, 403);
+  const again = await req('/api/signup', { method: 'POST', body: { email: 'bob@example.com', password: 'bob-password' } });
+  assert.equal(again.status, 201);
+  assert.deepEqual((await req('/api/sites', { cookie: again.cookie })).data, []);
+});
+
+test('settings page needs a login', async () => {
+  assert.equal((await req('/settings')).location, '/login');
+  assert.equal((await req('/settings', { cookie: owner })).status, 200);
+});
+
 test('logout ends the session', async () => {
   assert.equal((await req('/api/logout', { method: 'POST', cookie: alice })).status, 200);
   assert.equal((await req('/api/me', { cookie: alice })).status, 401);

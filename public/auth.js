@@ -7,7 +7,10 @@
   $('subtitle').textContent = signup ? 'Simple, privacy-friendly analytics. No cookie banner needed.' : 'Welcome back.';
   $('submit').textContent = signup ? 'Create account' : 'Log in';
   $('password').autocomplete = signup ? 'new-password' : 'current-password';
-  if (signup) $('password').placeholder = 'At least 8 characters';
+  if (signup) {
+    $('password').placeholder = 'At least 8 characters';
+    $('name-field').classList.remove('hidden');
+  }
 
   var a = document.createElement('a');
   a.href = signup ? '/login' : '/signup';
@@ -21,7 +24,7 @@
     fetch(signup ? '/api/signup' : '/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: $('email').value, password: $('password').value })
+      body: JSON.stringify({ email: $('email').value, password: $('password').value, name: signup ? $('name').value : undefined })
     }).then(function (r) {
       return r.json().then(function (d) {
         if (!r.ok) throw new Error(d.error || 'Something went wrong');

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account settings · {{APP_NAME}}</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+<div class="wrap narrow">
+  <header class="topbar">
+    <a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28"><span>{{APP_NAME}}</span></a>
+    <div class="account">
+      <a class="trial hidden" id="trial" href="/settings#plan"><span id="trial-text"></span><span class="sep" aria-hidden="true"></span><b>Choose a plan</b></a>
+      <div class="picker">
+        <button type="button" class="account-btn" id="account-btn" aria-haspopup="true" aria-expanded="false">
+          <span id="account-name"></span><span class="avatar" id="avatar" aria-hidden="true"></span>
+        </button>
+        <div class="menu account-menu hidden" id="account-menu" role="menu">
+          <div class="menu-head"><span class="muted">Signed in as</span><b id="account-email"></b></div>
+          <div class="menu-sep"></div>
+          <a class="opt" href="/" role="menuitem">Dashboard</a>
+          <a class="opt" href="/settings" role="menuitem">Account settings</a>
+          <a class="opt ext hidden" id="link-help" target="_blank" rel="noopener" role="menuitem">Help center</a>
+          <a class="opt ext hidden" id="link-support" role="menuitem">Contact support</a>
+          <a class="opt ext hidden" id="link-feedback" target="_blank" rel="noopener" role="menuitem">Feature requests</a>
+          <div class="menu-sep"></div>
+          <button type="button" class="opt" id="logout" role="menuitem">Log out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <h1 class="page-title">Account settings</h1>
+
+  <section class="card settings" id="profile">
+    <h2>Profile</h2>
+    <form id="profile-form" class="stack">
+      <label for="name">Name</label>
+      <input type="text" id="name" maxlength="60" autocomplete="name" placeholder="Your name">
+      <label for="email-ro">Email</label>
+      <input type="text" id="email-ro" readonly>
+      <div class="form-actions"><span class="note" id="profile-msg" role="status"></span><span class="spacer"></span><button class="primary" type="submit">Save</button></div>
+    </form>
+  </section>
+
+  <section class="card settings" id="plan">
+    <h2>Plan</h2>
+    <div class="plan-box">
+      <div>
+        <div class="plan-name" id="plan-name"></div>
+        <div class="muted" id="plan-detail"></div>
+      </div>
+      <div class="meter hidden" id="trial-meter" aria-hidden="true"><i id="trial-fill"></i></div>
+    </div>
+    <p class="muted" id="plan-note"></p>
+  </section>
+
+  <section class="card settings" id="security">
+    <h2>Change password</h2>
+    <form id="password-form" class="stack">
+      <label for="current">Current password</label>
+      <input type="password" id="current" autocomplete="current-password" required>
+      <label for="new-password">New password</label>
+      <input type="password" id="new-password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters">
+      <label for="confirm">Repeat new password</label>
+      <input type="password" id="confirm" autocomplete="new-password" minlength="8" required>
+      <p class="muted small">Other devices will be logged out.</p>
+      <div class="form-actions"><span class="note" id="password-msg" role="status"></span><span class="spacer"></span><button class="primary" type="submit">Change password</button></div>
+    </form>
+  </section>
+
+  <section class="card settings danger-zone" id="delete">
+    <h2>Delete account</h2>
+    <p class="muted">Deletes your account, all your sites and all their data. This cannot be undone.</p>
+    <form id="delete-form" class="stack">
+      <label for="delete-password">Type your password to confirm</label>
+      <input type="password" id="delete-password" autocomplete="current-password" required>
+      <div class="form-actions"><span class="note" id="delete-msg" role="status"></span><span class="spacer"></span><button class="danger" type="submit">Delete my account</button></div>
+    </form>
+  </section>
+  <p class="credit"><a href="https://db-ip.com">IP Geolocation by DB-IP</a></p>
+</div>
+<script src="/account.js"></script>
+<script src="/settings.js"></script>
+</body>
+</html>

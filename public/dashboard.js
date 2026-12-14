@@ -618,9 +618,8 @@
       $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
     });
   });
-  $('logout').addEventListener('click', () => api('/api/logout', { method: 'POST' }).then(() => { location.href = '/login'; }));
 
-  api('/api/me').then(me => { $('me').textContent = me.email; return loadSites(); });
+  window.Account.me.then(() => loadSites());
   // Keep live numbers fresh while the range includes today.
   setInterval(() => { if (!document.hidden && state.to >= today() && $('range-menu').classList.contains('hidden')) load(); }, 30000);
 })();

@@ -13,8 +13,23 @@
   <header class="topbar">
     <a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28"><span>{{APP_NAME}}</span></a>
     <div class="account">
-      <span id="me"></span>
-      <button id="logout" type="button" class="ghost">Log out</button>
+      <a class="trial hidden" id="trial" href="/settings#plan"><span id="trial-text"></span><span class="sep" aria-hidden="true"></span><b>Choose a plan</b></a>
+      <div class="picker">
+        <button type="button" class="account-btn" id="account-btn" aria-haspopup="true" aria-expanded="false">
+          <span id="account-name"></span><span class="avatar" id="avatar" aria-hidden="true"></span>
+        </button>
+        <div class="menu account-menu hidden" id="account-menu" role="menu">
+          <div class="menu-head"><span class="muted">Signed in as</span><b id="account-email"></b></div>
+          <div class="menu-sep"></div>
+          <a class="opt" href="/" role="menuitem">Dashboard</a>
+          <a class="opt" href="/settings" role="menuitem">Account settings</a>
+          <a class="opt ext hidden" id="link-help" target="_blank" rel="noopener" role="menuitem">Help center</a>
+          <a class="opt ext hidden" id="link-support" role="menuitem">Contact support</a>
+          <a class="opt ext hidden" id="link-feedback" target="_blank" rel="noopener" role="menuitem">Feature requests</a>
+          <div class="menu-sep"></div>
+          <button type="button" class="opt" id="logout" role="menuitem">Log out</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -135,6 +150,7 @@
   <p class="credit"><a href="https://db-ip.com">IP Geolocation by DB-IP</a></p>
 </div>
 <datalist id="step-options"></datalist>
+<script src="/account.js"></script>
 <script src="/dashboard.js"></script>
 </body>
 </html>
