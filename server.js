@@ -15,6 +15,8 @@ const SITES = (process.env.SITES || '').split(',').map(s => s.trim().toLowerCase
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 // SIGNUPS=closed stops new accounts (existing users can still log in).
 const SIGNUPS_OPEN = process.env.SIGNUPS !== 'closed';
+// Product name shown in the dashboard and login pages.
+const APP_NAME = (process.env.APP_NAME || 'Analytics').slice(0, 40);
 const LOGIN_TTL_MS = 30 * 864e5;
 // Set to 1 when running behind a reverse proxy (nginx, Cloudflare) so the real IP is used.
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
@@ -58,7 +60,17 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_sites_user ON sites(user_id);
+  CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id);
+  CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 `);
+
+// Columns added after the first release.
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(events)').all().map(c => c.name));
+  for (const c of ['utm_medium', 'utm_campaign', 'channel']) {
+    if (!cols.has(c)) db.exec(`ALTER TABLE events ADD COLUMN ${c} TEXT`);
+  }
+}
 
 // Register domains from the single-user version so their tracking keeps working.
 {
@@ -92,12 +104,14 @@ setInterval(() => {
   for (const [k, s] of sessions) if (now - s.last > SESSION_TIMEOUT_MS) sessions.delete(k);
 }, 60_000).unref();
 
-function sessionFor(visitorId, now) {
+// A visit keeps the source it started with: later pages of the same visit have the
+// site itself as referrer and must not be counted as "Direct".
+function sessionFor(visitorId, now, attribution) {
   const s = sessions.get(visitorId);
-  if (s && now - s.last < SESSION_TIMEOUT_MS) { s.last = now; return s.id; }
-  const id = crypto.randomBytes(8).toString('hex');
-  sessions.set(visitorId, { id, last: now });
-  return id;
+  if (s && now - s.last < SESSION_TIMEOUT_MS) { s.last = now; return s; }
+  const fresh = { id: crypto.randomBytes(8).toString('hex'), last: now, ...attribution() };
+  sessions.set(visitorId, fresh);
+  return fresh;
 }
 
 // ---------- Parsing helpers ----------
@@ -139,17 +153,67 @@ function countryFrom(req) {
   return geoip.country(clientIp(req)) || 'Unknown';
 }
 
+// Referrer hosts and utm_source values -> one friendly source name, so google.com,
+// google.co.in and utm_source=google all count as "Google".
+const SOURCE_HOSTS = [
+  [/(^|\.)gemini\.google\.com$/, 'Gemini'],
+  [/(^|\.)google\.[a-z.]+$/, 'Google'], [/(^|\.)bing\.com$/, 'Bing'], [/(^|\.)duckduckgo\.com$/, 'DuckDuckGo'],
+  [/(^|\.)yahoo\.[a-z.]+$/, 'Yahoo!'], [/(^|\.)yandex\.[a-z.]+$/, 'Yandex'], [/(^|\.)baidu\.com$/, 'Baidu'],
+  [/(^|\.)ecosia\.org$/, 'Ecosia'], [/^search\.brave\.com$/, 'Brave Search'], [/(^|\.)naver\.com$/, 'Naver'],
+  [/(^|\.)facebook\.com$|^fb\.(com|me)$/, 'Facebook'], [/(^|\.)instagram\.com$/, 'Instagram'],
+  [/^t\.co$|(^|\.)twitter\.com$|(^|\.)x\.com$/, 'Twitter'], [/(^|\.)linkedin\.com$|^lnkd\.in$/, 'LinkedIn'],
+  [/(^|\.)reddit\.com$/, 'Reddit'], [/(^|\.)youtube\.com$|^youtu\.be$/, 'YouTube'],
+  [/(^|\.)pinterest\.[a-z.]+$|^pin\.it$/, 'Pinterest'], [/(^|\.)tiktok\.com$/, 'TikTok'],
+  [/(^|\.)whatsapp\.com$|^wa\.me$/, 'WhatsApp'], [/^t\.me$|(^|\.)telegram\.org$/, 'Telegram'],
+  [/(^|\.)quora\.com$/, 'Quora'], [/(^|\.)threads\.net$/, 'Threads'], [/(^|\.)snapchat\.com$/, 'Snapchat'],
+  [/(^|\.)chatgpt\.com$|^chat\.openai\.com$/, 'ChatGPT'], [/(^|\.)perplexity\.ai$/, 'Perplexity'],
+  [/(^|\.)claude\.ai$/, 'Claude'], [/^copilot\.microsoft\.com$/, 'Copilot'],
+  [/(^|\.)github\.com$/, 'GitHub'], [/^news\.ycombinator\.com$/, 'Hacker News'],
+];
+const SOURCE_ALIASES = {
+  google: 'Google', bing: 'Bing', duckduckgo: 'DuckDuckGo', yahoo: 'Yahoo!', facebook: 'Facebook', fb: 'Facebook',
+  instagram: 'Instagram', ig: 'Instagram', twitter: 'Twitter', x: 'Twitter', linkedin: 'LinkedIn',
+  reddit: 'Reddit', youtube: 'YouTube', pinterest: 'Pinterest', tiktok: 'TikTok', whatsapp: 'WhatsApp',
+  telegram: 'Telegram', quora: 'Quora', threads: 'Threads', chatgpt: 'ChatGPT', 'chatgpt.com': 'ChatGPT',
+  perplexity: 'Perplexity', claude: 'Claude', gemini: 'Gemini', copilot: 'Copilot', github: 'GitHub',
+};
+const SEARCH = new Set(['Google', 'Bing', 'DuckDuckGo', 'Yahoo!', 'Yandex', 'Baidu', 'Ecosia', 'Brave Search', 'Naver']);
+const SOCIAL = new Set(['Facebook', 'Instagram', 'Twitter', 'LinkedIn', 'Reddit', 'YouTube', 'Pinterest', 'TikTok',
+  'WhatsApp', 'Telegram', 'Quora', 'Threads', 'Snapchat']);
+const AI = new Set(['ChatGPT', 'Perplexity', 'Claude', 'Gemini', 'Copilot']);
+const DIRECT = 'Direct / None';
+
+function sourceName(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return DIRECT;
+  const host = v.toLowerCase().replace(/^www\./, '');
+  for (const [re, name] of SOURCE_HOSTS) if (re.test(host)) return name;
+  return SOURCE_ALIASES[host] || v;
+}
+
+function channelOf(source, medium) {
+  const m = String(medium || '').toLowerCase();
+  const paid = /^(cpc|ppc|paid|cpm|cpv|cpa|display|banner|retargeting)/.test(m) || m.includes('paid');
+  if (source === DIRECT && !m) return 'Direct';
+  if (SEARCH.has(source)) return paid ? 'Paid Search' : 'Organic Search';
+  if (SOCIAL.has(source)) return paid ? 'Paid Social' : 'Organic Social';
+  if (/e-?mail|newsletter/.test(m) || /mail/i.test(source)) return 'Email';
+  if (AI.has(source)) return 'AI Assistants';
+  if (m.includes('affiliate')) return 'Affiliates';
+  if (paid) return 'Paid Other';
+  if (m.includes('social')) return 'Organic Social';
+  return source === DIRECT ? 'Direct' : 'Referral';
+}
+
 function sourceFrom(url, referrer, domain) {
-  try {
-    const utm = url.searchParams.get('utm_source') || url.searchParams.get('ref');
-    if (utm) return utm.slice(0, 100).toLowerCase();
-  } catch {}
-  if (!referrer) return 'Direct / None';
+  const utm = url.searchParams.get('utm_source') || url.searchParams.get('ref');
+  if (utm) return sourceName(utm.slice(0, 100));
+  if (!referrer) return DIRECT;
   try {
     const host = new URL(referrer).hostname.replace(/^www\./, '').toLowerCase();
-    if (!host || host === domain) return 'Direct / None';
-    return host;
-  } catch { return 'Direct / None'; }
+    if (!host || host === domain || host.endsWith('.' + domain)) return DIRECT;
+    return sourceName(host);
+  } catch { return DIRECT; }
 }
 
 function readBody(req, limit = 4096) {
@@ -313,9 +377,32 @@ function handleDeleteSite(res, user, domain) {
 }
 
 // ---------- Ingest ----------
+// Older rows: rename raw hosts to friendly source names and fill in the channel.
+{
+  const rename = db.prepare('UPDATE events SET source = ? WHERE source = ?');
+  for (const { source } of db.prepare('SELECT DISTINCT source FROM events WHERE channel IS NULL').all()) {
+    const name = source === DIRECT ? DIRECT : sourceName(source);
+    if (name !== source) rename.run(name, source);
+  }
+  const setChannel = db.prepare('UPDATE events SET channel = ? WHERE channel IS NULL AND source IS ? AND utm_medium IS ?');
+  for (const r of db.prepare('SELECT DISTINCT source, utm_medium FROM events WHERE channel IS NULL').all()) {
+    setChannel.run(channelOf(r.source, r.utm_medium), r.source, r.utm_medium);
+  }
+}
+
+// One-time fix for data recorded before visits kept their first source: give every
+// event the source, campaign and channel of the first event of its visit.
+if (!db.prepare("SELECT 1 FROM meta WHERE key = 'visit_attribution'").get()) {
+  db.exec(`UPDATE events SET (source, utm_medium, utm_campaign, channel) = (
+      SELECT f.source, f.utm_medium, f.utm_campaign, f.channel FROM events f
+      WHERE f.session_id = events.session_id ORDER BY f.ts, f.id LIMIT 1);
+    INSERT INTO meta(key, value) VALUES ('visit_attribution', '1');`);
+}
+
 const insertEvent = db.prepare(`INSERT INTO events
-  (ts, domain, name, pathname, visitor_id, session_id, source, country, browser, os, device)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  (ts, domain, name, pathname, visitor_id, session_id, source, country, browser, os, device,
+   utm_medium, utm_campaign, channel)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
 async function handleEvent(req, res) {
   let body;
@@ -336,78 +423,162 @@ async function handleEvent(req, res) {
   const now = Date.now();
   const visitorId = crypto.createHash('sha256')
     .update(dailySalt() + domain + clientIp(req) + ua).digest('hex').slice(0, 32);
-  const sessionId = sessionFor(visitorId, now);
+  const utm = k => (url.searchParams.get(k) || '').trim().slice(0, 100) || null;
+  const visit = sessionFor(visitorId, now, () => {
+    const source = sourceFrom(url, referrer, domain);
+    const medium = utm('utm_medium');
+    return { source, medium, campaign: utm('utm_campaign'), channel: channelOf(source, medium) };
+  });
   const { browser, os, device } = parseUA(ua);
 
-  insertEvent.run(now, domain, name, pathname, visitorId, sessionId,
-    sourceFrom(url, referrer, domain), countryFrom(req), browser, os, device);
+  insertEvent.run(now, domain, name, pathname, visitorId, visit.id, visit.source, countryFrom(req),
+    browser, os, device, visit.medium, visit.campaign, visit.channel);
   send(res, 202, 'ok');
 }
 
 // ---------- Stats ----------
-function periodRange(period) {
-  const now = Date.now();
-  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
-  switch (period) {
-    case 'today': return { from: startOfToday.getTime(), to: now, bucket: 'hour' };
-    case '30d': return { from: now - 30 * 864e5, to: now, bucket: 'day' };
-    case '90d': return { from: now - 90 * 864e5, to: now, bucket: 'day' };
-    default: return { from: now - 7 * 864e5, to: now, bucket: 'day' };
-  }
+// Dates come from the browser as YYYY-MM-DD in the viewer's time zone; tzo is that
+// zone's offset from UTC in minutes (India = 330).
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY = 864e5;
+const FILTERS = {
+  page: 'pathname', source: 'source', channel: 'channel', campaign: 'utm_campaign', medium: 'utm_medium',
+  country: 'country', browser: 'browser', os: 'os', device: 'device', goal: 'name',
+};
+
+function parseQuery(q) {
+  let tzo = Math.trunc(Number(q.get('tzo')) || 0);
+  if (Math.abs(tzo) > 14 * 60) tzo = 0;
+  const today = new Date(Date.now() + tzo * 60_000).toISOString().slice(0, 10);
+  let to = DATE_RE.test(q.get('to') || '') ? q.get('to') : today;
+  let from = DATE_RE.test(q.get('from') || '') ? q.get('from') : null;
+  const dayMs = d => Date.parse(d + 'T00:00:00Z');
+  if (!from || dayMs(from) > dayMs(to)) from = new Date(dayMs(to) - 6 * DAY).toISOString().slice(0, 10);
+  const days = Math.min(Math.round((dayMs(to) - dayMs(from)) / DAY) + 1, 731);
+  const start = dayMs(to) - (days - 1) * DAY - tzo * 60_000;
+  const end = start + days * DAY - 1;
+
+  const filters = {};
+  try {
+    const f = JSON.parse(q.get('filters') || '{}');
+    for (const k of Object.keys(FILTERS)) if (typeof f[k] === 'string' && f[k]) filters[k] = f[k].slice(0, 2000);
+  } catch {}
+  return { tzo, days, start, end, filters, bucket: days === 1 ? 'hour' : days <= 92 ? 'day' : 'month' };
 }
 
-function stats(domain, period) {
-  const { from, to, bucket } = periodRange(period);
-  const p = [domain, from, to];
-  const W = `domain = ? AND ts >= ? AND ts <= ?`;
-  const one = (sql, ...a) => db.prepare(sql).get(...a);
-  const all = (sql, ...a) => db.prepare(sql).all(...a);
+// WHERE clause for a time window. Filters keep whole visits (sessions) that match,
+// so "page = /pricing" shows everything those visitors did, as people expect.
+function scope(domain, start, end, filters) {
+  let sql = 'domain = ? AND ts >= ? AND ts <= ?';
+  const params = [domain, start, end];
+  for (const [k, v] of Object.entries(filters)) {
+    const col = FILTERS[k];
+    sql += ` AND session_id IN (SELECT session_id FROM events WHERE domain = ? AND ts >= ? AND ts <= ? AND ${col} ${v === '(none)' ? 'IS NULL' : '= ?'})`;
+    params.push(domain, start, end);
+    if (v !== '(none)') params.push(v);
+  }
+  return { sql, params };
+}
 
-  const totals = one(`SELECT COUNT(DISTINCT visitor_id) AS visitors,
-      SUM(name = 'pageview') AS pageviews FROM events WHERE ${W}`, ...p);
-  const sess = one(`SELECT COUNT(*) AS sessions,
-      SUM(pv <= 1) AS bounces, AVG(dur) AS avg_duration FROM (
-        SELECT session_id, SUM(name = 'pageview') AS pv, (MAX(ts) - MIN(ts)) / 1000.0 AS dur
-        FROM events WHERE ${W} GROUP BY session_id)`, ...p);
+const sessionsSql = w => `SELECT session_id, MIN(ts) AS start, SUM(name = 'pageview') AS pv,
+  (MAX(ts) - MIN(ts)) / 1000.0 AS dur FROM events WHERE ${w} GROUP BY session_id HAVING pv > 0`;
 
-  const fmt = bucket === 'hour' ? '%Y-%m-%d %H:00' : '%Y-%m-%d';
-  const rows = all(`SELECT strftime('${fmt}', ts / 1000, 'unixepoch', 'localtime') AS t,
-      COUNT(DISTINCT visitor_id) AS visitors, SUM(name = 'pageview') AS pageviews
-      FROM events WHERE ${W} GROUP BY t ORDER BY t`, ...p);
-  // Zero-fill empty hours/days so the chart shows the whole period.
-  const byKey = new Map(rows.map(r => [r.t, r]));
-  const pad = n => String(n).padStart(2, '0');
-  const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-    (bucket === 'hour' ? ` ${pad(d.getHours())}:00` : '');
+function totals(w) {
+  const a = db.prepare(`SELECT COUNT(DISTINCT visitor_id) AS visitors, SUM(name = 'pageview') AS pageviews
+    FROM events WHERE ${w.sql}`).get(...w.params);
+  const b = db.prepare(`SELECT COUNT(*) AS visits, SUM(pv = 1) AS bounces, AVG(dur) AS dur, SUM(pv) AS pv
+    FROM (${sessionsSql(w.sql)})`).get(...w.params);
+  const visits = b.visits || 0;
+  return {
+    visitors: a.visitors || 0,
+    visits,
+    pageviews: a.pageviews || 0,
+    views_per_visit: visits ? Math.round((b.pv / visits) * 100) / 100 : 0,
+    bounce_rate: visits ? Math.round((b.bounces / visits) * 100) : 0,
+    visit_duration: Math.round(b.dur || 0),
+  };
+}
+
+function change(cur, prev) {
+  if (!prev) return cur ? null : 0;   // null = new (no data before)
+  return Math.round(((cur - prev) / prev) * 100);
+}
+
+function stats(domain, q) {
+  const { tzo, days, start, end, filters, bucket } = parseQuery(q);
+  const w = scope(domain, start, end, filters);
+  const now = totals(w);
+  const prevW = scope(domain, start - days * DAY, start - 1, filters);
+  const prev = totals(prevW);
+  const changes = {};
+  for (const k of Object.keys(now)) changes[k] = change(now[k], prev[k]);
+
+  // Time series: every bucket of the range, zero-filled.
+  const fmt = { hour: '%Y-%m-%d %H:00', day: '%Y-%m-%d', month: '%Y-%m' }[bucket];
+  const key = col => `strftime('${fmt}', (${col}) / 1000 + ${tzo * 60}, 'unixepoch')`;
+  const ev = new Map(db.prepare(`SELECT ${key('ts')} AS t, COUNT(DISTINCT visitor_id) AS visitors,
+      SUM(name = 'pageview') AS pageviews FROM events WHERE ${w.sql} GROUP BY t`).all(...w.params).map(r => [r.t, r]));
+  const se = new Map(db.prepare(`SELECT ${key('start')} AS t, COUNT(*) AS visits, SUM(pv) AS pv,
+      SUM(pv = 1) AS bounces, AVG(dur) AS dur FROM (${sessionsSql(w.sql)}) GROUP BY t`).all(...w.params).map(r => [r.t, r]));
   const series = [];
-  const cur = new Date(from);
-  if (bucket === 'hour') cur.setMinutes(0, 0, 0); else cur.setHours(0, 0, 0, 0);
-  while (cur.getTime() <= to) {
-    const k = keyOf(cur);
-    series.push(byKey.get(k) || { t: k, visitors: 0, pageviews: 0 });
-    if (bucket === 'hour') cur.setHours(cur.getHours() + 1); else cur.setDate(cur.getDate() + 1);
+  const cur = new Date(start + tzo * 60_000);
+  const last = end + tzo * 60_000;
+  const pad = n => String(n).padStart(2, '0');
+  const nowShifted = Date.now() + tzo * 60_000;
+  while (cur.getTime() <= last && cur.getTime() <= nowShifted) {   // no buckets in the future
+    const t = `${cur.getUTCFullYear()}-${pad(cur.getUTCMonth() + 1)}` +
+      (bucket === 'month' ? '' : `-${pad(cur.getUTCDate())}`) + (bucket === 'hour' ? ` ${pad(cur.getUTCHours())}:00` : '');
+    const e = ev.get(t) || {}, s = se.get(t) || {};
+    series.push({
+      t, visitors: e.visitors || 0, pageviews: e.pageviews || 0, visits: s.visits || 0,
+      // Averages have no value in a bucket without visits (a gap, not 0%).
+      views_per_visit: s.visits ? Math.round((s.pv / s.visits) * 100) / 100 : null,
+      bounce_rate: s.visits ? Math.round((s.bounces / s.visits) * 100) : null,
+      visit_duration: s.visits ? Math.round(s.dur || 0) : null,
+    });
+    if (bucket === 'hour') cur.setUTCHours(cur.getUTCHours() + 1);
+    else if (bucket === 'day') cur.setUTCDate(cur.getUTCDate() + 1);
+    else { cur.setUTCDate(1); cur.setUTCMonth(cur.getUTCMonth() + 1); }
+  }
+  // The previous period, aligned bucket by bucket, for the comparison line.
+  const prevEv = db.prepare(`SELECT ${key('ts + ' + days * DAY)} AS t, COUNT(DISTINCT visitor_id) AS visitors,
+      SUM(name = 'pageview') AS pageviews FROM events WHERE ${prevW.sql} GROUP BY t`).all(...prevW.params);
+  const prevSe = db.prepare(`SELECT ${key('start + ' + days * DAY)} AS t, COUNT(*) AS visits, SUM(pv) AS pv,
+      SUM(pv = 1) AS bounces, AVG(dur) AS dur FROM (${sessionsSql(prevW.sql)}) GROUP BY t`).all(...prevW.params);
+  const pe = new Map(prevEv.map(r => [r.t, r])), ps = new Map(prevSe.map(r => [r.t, r]));
+  for (const p of series) {
+    const e = pe.get(p.t) || {}, s = ps.get(p.t) || {};
+    p.prev = {
+      visitors: e.visitors || 0, pageviews: e.pageviews || 0, visits: s.visits || 0,
+      views_per_visit: s.visits ? Math.round((s.pv / s.visits) * 100) / 100 : null,
+      bounce_rate: s.visits ? Math.round((s.bounces / s.visits) * 100) : null,
+      visit_duration: s.visits ? Math.round(s.dur || 0) : null,
+    };
   }
 
-  const top = (col, extra = `name = 'pageview'`) => all(`SELECT ${col} AS label,
-      COUNT(DISTINCT visitor_id) AS visitors FROM events WHERE ${W} AND ${extra}
-      GROUP BY ${col} ORDER BY visitors DESC LIMIT 10`, ...p);
+  const all = (sql) => db.prepare(sql).all(...w.params);
+  const top = (col, where = `name = 'pageview'`) => all(`SELECT ${col} AS label,
+      COUNT(DISTINCT visitor_id) AS visitors FROM events WHERE ${w.sql} AND ${where} AND ${col} IS NOT NULL
+      GROUP BY ${col} ORDER BY visitors DESC, label LIMIT 50`);
+  const edge = dir => all(`SELECT pathname AS label, COUNT(DISTINCT visitor_id) AS visitors FROM (
+      SELECT pathname, visitor_id, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY ts ${dir}, id ${dir}) AS rn
+      FROM events WHERE ${w.sql} AND name = 'pageview') WHERE rn = 1
+      GROUP BY pathname ORDER BY visitors DESC, label LIMIT 50`);
+  const goals = all(`SELECT name AS label, COUNT(DISTINCT visitor_id) AS visitors, COUNT(*) AS events
+      FROM events WHERE ${w.sql} AND name != 'pageview' GROUP BY name ORDER BY visitors DESC, label LIMIT 50`);
+  for (const g of goals) g.cr = now.visitors ? Math.round((g.visitors / now.visitors) * 1000) / 10 : 0;
 
   return {
-    domain, period, bucket,
-    visitors: totals.visitors || 0,
-    pageviews: totals.pageviews || 0,
-    bounce_rate: sess.sessions ? Math.round((sess.bounces / sess.sessions) * 100) : 0,
-    visit_duration: Math.round(sess.avg_duration || 0),
-    realtime: one(`SELECT COUNT(DISTINCT visitor_id) AS n FROM events
-      WHERE domain = ? AND ts >= ?`, domain, Date.now() - 5 * 60_000).n,
+    domain, from: new Date(start + tzo * 60_000).toISOString().slice(0, 10),
+    to: new Date(end + tzo * 60_000).toISOString().slice(0, 10), days, bucket, filters,
+    ...now, changes,
+    realtime: db.prepare(`SELECT COUNT(DISTINCT visitor_id) AS n FROM events WHERE domain = ? AND ts >= ?`)
+      .get(domain, Date.now() - 5 * 60_000).n,
     series,
-    pages: top('pathname'),
-    sources: top('source'),
-    countries: top('country'),
-    browsers: top('browser'),
-    os: top('os'),
-    devices: top('device'),
-    goals: top('name', `name != 'pageview'`),
+    channels: top('channel'), sources: top('source'), campaigns: top('utm_campaign'), mediums: top('utm_medium'),
+    pages: top('pathname'), entry_pages: edge('ASC'), exit_pages: edge('DESC'),
+    countries: top('country'), browsers: top('browser'), os: top('os'), devices: top('device'),
+    goals,
   };
 }
 
@@ -445,12 +616,15 @@ const CORS = {
 };
 const pub = f => fs.readFileSync(path.join(__dirname, 'public', f));
 const trackerJs = pub('script.js');
-const dashboardHtml = pub('index.html');
-const authHtml = pub('auth.html');
+const escapeHtml = v => v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NAME));
+const dashboardHtml = page('index.html');
+const authHtml = page('auth.html');
 const ASSETS = {
   '/dashboard.js': [pub('dashboard.js'), 'application/javascript; charset=utf-8'],
   '/auth.js': [pub('auth.js'), 'application/javascript; charset=utf-8'],
   '/app.css': [pub('app.css'), 'text/css; charset=utf-8'],
+  '/logo.svg': [pub('logo.svg'), 'image/svg+xml'],
 };
 const HTML = 'text/html; charset=utf-8';
 
@@ -498,7 +672,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/stats' && req.method === 'GET') {
         const domain = String(url.searchParams.get('site') || '').toLowerCase();
         if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
-        return json(res, 200, stats(domain, String(url.searchParams.get('period') || '7d')));
+        return json(res, 200, stats(domain, url.searchParams));
       }
       return json(res, 404, { error: 'Not found' });
     }
@@ -516,4 +690,4 @@ if (require.main === module) {
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, sourceFrom, normalizeDomain };
+module.exports = { server, db, parseUA, sourceFrom, sourceName, channelOf, normalizeDomain };

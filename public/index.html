@@ -3,67 +3,129 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Analytics</title>
+<title>{{APP_NAME}}</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+<div class="glow" aria-hidden="true"></div>
 <div class="wrap">
-  <header>
-    <h1>Analytics</h1>
-    <span class="live" id="live-box"><span class="dot"></span><span id="realtime">0</span> current visitors</span>
-    <select id="site" aria-label="Site"></select>
-    <select id="period" aria-label="Period">
-      <option value="today">Today</option>
-      <option value="7d" selected>Last 7 days</option>
-      <option value="30d">Last 30 days</option>
-      <option value="90d">Last 90 days</option>
-    </select>
-    <button id="add-site-btn" type="button">+ Add site</button>
-    <span class="user"><span id="me"></span><button id="logout" type="button">Log out</button></span>
+  <header class="topbar">
+    <a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28"><span>{{APP_NAME}}</span></a>
+    <div class="account">
+      <span id="me"></span>
+      <button id="logout" type="button" class="ghost">Log out</button>
+    </div>
   </header>
 
-  <div class="card" id="add-site">
+  <div class="toolbar" id="toolbar">
+    <div class="site-pick">
+      <select id="site" aria-label="Website"></select>
+      <button id="add-site-btn" type="button" class="ghost" title="Add a website">+ Add site</button>
+    </div>
+    <span class="live" id="live-box" title="Visitors in the last 5 minutes"><span class="pulse"></span><b id="realtime">0</b> online now</span>
+    <div class="spacer"></div>
+    <div class="dates">
+      <button type="button" class="ghost icon" id="prev" aria-label="Previous period">‹</button>
+      <div class="picker">
+        <button type="button" id="range-btn" aria-haspopup="true" aria-expanded="false"></button>
+        <div class="menu hidden" id="range-menu" role="menu">
+          <div id="presets"></div>
+          <form class="custom" id="custom-form">
+            <div class="muted">Custom range</div>
+            <div class="custom-row">
+              <input type="date" id="custom-from" aria-label="From" required>
+              <span class="muted">to</span>
+              <input type="date" id="custom-to" aria-label="To" required>
+            </div>
+            <button type="submit" class="primary">Apply</button>
+          </form>
+        </div>
+      </div>
+      <button type="button" class="ghost icon" id="next" aria-label="Next period">›</button>
+    </div>
+  </div>
+  <div class="chips" id="chips"></div>
+
+  <section class="card add-site hidden" id="add-site">
     <h2>Add a website</h2>
-    <div class="muted">Enter the domain of the site you want to track, without https:// or www.</div>
+    <p class="muted">Enter the domain you want to track, without https:// or www.</p>
     <form class="inline-form" id="add-site-form">
       <input type="text" id="new-domain" placeholder="example.com" autocomplete="off" required>
       <button class="primary" type="submit">Add site</button>
-      <button type="button" id="add-site-cancel">Cancel</button>
+      <button type="button" class="ghost" id="add-site-cancel">Cancel</button>
     </form>
-    <p class="error" id="add-site-error"></p>
-  </div>
+    <p class="error" id="add-site-error" role="alert"></p>
+  </section>
 
-  <div id="stats">
-    <div class="card kpis">
-      <div class="kpi"><div class="label">Unique visitors</div><div class="value" id="k-visitors">–</div></div>
-      <div class="kpi"><div class="label">Pageviews</div><div class="value" id="k-pageviews">–</div></div>
-      <div class="kpi"><div class="label">Bounce rate</div><div class="value" id="k-bounce">–</div></div>
-      <div class="kpi"><div class="label">Visit duration</div><div class="value" id="k-duration">–</div></div>
-    </div>
-
-    <div class="card chart"><div id="chart"></div></div>
+  <main id="stats" class="hidden">
+    <section class="card overview">
+      <div class="kpis" id="kpis" role="tablist" aria-label="Metric shown in the chart"></div>
+      <div class="chart-head">
+        <h2 id="chart-title">Visitors</h2>
+        <div class="legend">
+          <span><i class="key now"></i>This period</span>
+          <span><i class="key prev"></i>Previous period</span>
+        </div>
+      </div>
+      <div class="chart" id="chart"></div>
+      <div class="tooltip hidden" id="tooltip" role="status"></div>
+      <table class="sr-only" id="chart-table"></table>
+    </section>
 
     <div class="grid">
-      <div class="card"><h2>Top sources <span>Visitors</span></h2><div id="sources"></div></div>
-      <div class="card"><h2>Top pages <span>Visitors</span></h2><div id="pages"></div></div>
-      <div class="card"><h2>Countries <span>Visitors</span></h2><div id="countries"></div></div>
-      <div class="card"><h2>Devices <span>Visitors</span></h2><div id="devices"></div></div>
-      <div class="card"><h2>Browsers <span>Visitors</span></h2><div id="browsers"></div></div>
-      <div class="card"><h2>Operating systems <span>Visitors</span></h2><div id="os"></div></div>
-      <div class="card"><h2>Goals / custom events <span>Visitors</span></h2><div id="goals"></div></div>
+      <section class="card panel" data-panel="acquisition">
+        <div class="tabs" role="tablist">
+          <button data-key="channels" class="on">Channels</button>
+          <button data-key="sources">Sources</button>
+          <button data-key="campaigns">Campaigns</button>
+        </div>
+        <div class="list"></div>
+      </section>
+      <section class="card panel" data-panel="pages">
+        <div class="tabs" role="tablist">
+          <button data-key="pages" class="on">Top pages</button>
+          <button data-key="entry_pages">Entry pages</button>
+          <button data-key="exit_pages">Exit pages</button>
+        </div>
+        <div class="list"></div>
+      </section>
+      <section class="card panel" data-panel="locations">
+        <div class="tabs" role="tablist">
+          <button data-key="countries" class="on">Countries</button>
+        </div>
+        <div class="list"></div>
+      </section>
+      <section class="card panel" data-panel="tech">
+        <div class="tabs" role="tablist">
+          <button data-key="devices" class="on">Devices</button>
+          <button data-key="browsers">Browsers</button>
+          <button data-key="os">Operating systems</button>
+        </div>
+        <div class="list"></div>
+      </section>
+      <section class="card panel wide" data-panel="goals">
+        <div class="tabs" role="tablist">
+          <button data-key="goals" class="on">Goals &amp; events</button>
+        </div>
+        <div class="list"></div>
+      </section>
     </div>
 
-    <div class="card setup">
-      <h2>Add to your website</h2>
-      <div class="muted">Paste this into the &lt;head&gt; of every page of your site.</div>
-      <pre id="snippet"></pre>
-      <div>Custom event: <code>analytics('Signup')</code></div>
+    <section class="card setup">
+      <h2>Tracking code</h2>
+      <p class="muted">Paste this into the &lt;head&gt; of every page of your site.</p>
+      <div class="snippet-row">
+        <pre id="snippet"></pre>
+        <button type="button" class="ghost" id="copy">Copy</button>
+      </div>
+      <p class="muted">Track a goal from your own code: <code>analytics('Signup')</code></p>
       <div class="setup-actions">
         <span class="muted" id="site-status"></span>
-        <button class="danger" id="delete-site" type="button">Remove site</button>
+        <button class="danger ghost" id="delete-site" type="button">Remove site</button>
       </div>
-    </div>
-  </div>
+    </section>
+  </main>
   <p class="credit"><a href="https://db-ip.com">IP Geolocation by DB-IP</a></p>
 </div>
 <script src="/dashboard.js"></script>

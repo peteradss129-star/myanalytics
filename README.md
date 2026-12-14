@@ -28,10 +28,20 @@ Custom event (goal) bhejne ke liye: `analytics('Signup')`
 |---|---|
 | `PORT` | Server ka port (default 8000) |
 | `DB_PATH` | SQLite file ka path (default `./analytics.db`) |
+| `APP_NAME` | Product ka naam jo dashboard aur login page par dikhta hai (default: Analytics) |
 | `ADMIN_EMAIL` | Is email wale account ko purani (bina owner wali) sites aur unka data mil jata hai |
 | `SIGNUPS` | `closed` karne par naye account nahi bante (default: open) |
 | `SITES` | Purane single-user version ke liye. Ye domains bina owner ke register ho jaate hain aur `ADMIN_EMAIL` ko mil jaate hain |
 | `TRUST_PROXY=1` | Server nginx ya Cloudflare ke peeche chal raha ho to ise set kijiye, taaki asli IP mile |
+
+## Dashboard
+
+- 6 metrics: unique visitors, total visits, pageviews, views per visit, bounce rate, visit duration. Har metric ke neeche pichle period se % badlav. Metric par click karo to chart wahi dikhata hai, saath mein pichle period ki dashed line.
+- Date range: Today, Yesterday, 7/30 din, This month, Last month, 12 mahine, ya custom dates. ‹ › se aage-peeche.
+- Filters: kisi bhi list ki row par click karo (page, source, country…), poora dashboard usi hisaab se badal jaata hai. Filter poori visit par lagta hai.
+- Channels (Organic Search, Social, Email, AI Assistants…), sources, UTM campaigns, top/entry/exit pages, countries, devices, browsers, OS, goals (conversion rate ke saath).
+- Visit ka source uske pehle page se tay hota hai.
+- URL mein site, dates aur filters rehte hain, to link share karke wahi view khulta hai (login zaroori hai).
 
 ## Accounts
 

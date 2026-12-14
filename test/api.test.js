@@ -10,7 +10,7 @@ process.env.DB_PATH = path.join(dir, 'test.db');
 process.env.SITES = 'legacy.com';
 process.env.ADMIN_EMAIL = 'owner@example.com';
 
-const { server, normalizeDomain } = require('../server');
+const { server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
 let base;
 
 before(() => new Promise(r => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r(); })));
@@ -30,13 +30,33 @@ async function req(p, { method = 'GET', body, cookie, origin } = {}) {
   return { status: r.status, data, cookie: sc && sc.split(';')[0], location: r.headers.get('location') };
 }
 
-const event = (domain, n = 'pageview') => req('/e', { method: 'POST', body: { n, u: `https://${domain}/`, d: domain } });
+const event = (domain, n = 'pageview', { path = '/', r = null, ua = UA } = {}) =>
+  fetch(base + '/e', { method: 'POST', headers: { 'User-Agent': ua, 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ n, u: `https://${domain}${path}`, d: domain, r }) }).then(x => ({ status: x.status }));
 
 test('normalizes domains', () => {
   assert.equal(normalizeDomain('https://www.Example.com/path?x=1'), 'example.com');
   assert.equal(normalizeDomain('shop.example.co.in'), 'shop.example.co.in');
   assert.equal(normalizeDomain('not a domain'), null);
   assert.equal(normalizeDomain('localhost'), null);
+});
+
+test('names sources and channels', () => {
+  assert.equal(sourceName('google.co.in'), 'Google');
+  assert.equal(sourceName('l.facebook.com'), 'Facebook');
+  assert.equal(sourceName('gemini.google.com'), 'Gemini');
+  assert.equal(sourceName('fb'), 'Facebook');
+  assert.equal(sourceName('blog.example.org'), 'blog.example.org');
+  assert.equal(channelOf('Google', null), 'Organic Search');
+  assert.equal(channelOf('Google', 'cpc'), 'Paid Search');
+  assert.equal(channelOf('Instagram', null), 'Organic Social');
+  assert.equal(channelOf('Direct / None', null), 'Direct');
+  assert.equal(channelOf('newsletter', 'email'), 'Email');
+  assert.equal(channelOf('ChatGPT', null), 'AI Assistants');
+  assert.equal(channelOf('blog.example.org', null), 'Referral');
+  const u = new URL('https://shop.com/?utm_source=instagram');
+  assert.equal(sourceFrom(u, '', 'shop.com'), 'Instagram');
+  assert.equal(sourceFrom(new URL('https://shop.com/'), 'https://www.shop.com/a', 'shop.com'), 'Direct / None');
 });
 
 test('dashboard redirects to login when logged out', async () => {
@@ -90,7 +110,59 @@ test('users add sites, collect events and see only their own stats', async () =>
   assert.equal(s.status, 200);
   assert.equal(s.data.pageviews, 1);
   assert.equal(s.data.visitors, 1);
-  assert.deepEqual(s.data.goals, [{ label: 'Signup', visitors: 1 }]);
+  assert.deepEqual(s.data.goals, [{ label: 'Signup', visitors: 1, events: 1, cr: 100 }]);
+});
+
+test('breakdowns, entry/exit pages, filters and comparison', async () => {
+  await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'flow.com' } });
+  const v1 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1';
+  const v2 = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36';
+  // Visitor 1: from Google, lands on /, goes to /pricing, signs up.
+  await event('flow.com', 'pageview', { path: '/', r: 'https://www.google.co.in/', ua: v1 });
+  await event('flow.com', 'pageview', { path: '/pricing', r: 'https://flow.com/', ua: v1 });
+  await event('flow.com', 'Signup', { path: '/pricing', ua: v1 });
+  // Visitor 2: campaign link, single page (bounce).
+  await event('flow.com', 'pageview', { path: '/blog?utm_source=newsletter&utm_medium=email&utm_campaign=dec', ua: v2 });
+
+  const q = '/api/stats?site=flow.com&tzo=330';
+  const s = (await req(q, { cookie: alice })).data;
+  assert.equal(s.visitors, 2);
+  assert.equal(s.visits, 2);
+  assert.equal(s.pageviews, 3);
+  assert.equal(s.views_per_visit, 1.5);
+  assert.equal(s.bounce_rate, 50);
+  assert.equal(s.changes.visitors, null);   // nothing in the previous period
+  assert.equal(s.series.length, 7);
+  assert.deepEqual(s.channels.map(r => r.label).sort(), ['Email', 'Organic Search']);
+  assert.deepEqual(s.sources.map(r => r.label).sort(), ['Google', 'newsletter']);
+  assert.deepEqual(s.campaigns, [{ label: 'dec', visitors: 1 }]);
+  assert.deepEqual(s.sources.find(r => r.label === 'Google'), { label: 'Google', visitors: 1 });
+  assert.deepEqual(s.entry_pages.map(r => r.label).sort(), ['/', '/blog']);
+  assert.deepEqual(s.exit_pages.map(r => r.label).sort(), ['/blog', '/pricing']);
+  assert.deepEqual(s.devices.map(r => r.label).sort(), ['Desktop', 'Mobile']);
+  assert.equal(s.goals[0].cr, 50);
+
+  // Filter by page keeps the whole visit of whoever saw that page.
+  const f = (await req(q + '&filters=' + encodeURIComponent(JSON.stringify({ page: '/pricing' })), { cookie: alice })).data;
+  assert.equal(f.visitors, 1);
+  assert.equal(f.pageviews, 2);
+  assert.deepEqual(f.sources, [{ label: 'Google', visitors: 1 }]);
+  assert.deepEqual(f.filters, { page: '/pricing' });
+
+  // A single day is shown by the hour.
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const d = (await req(`${q}&from=${today}&to=${today}`, { cookie: alice })).data;
+  assert.equal(d.bucket, 'hour');
+  const hour = new Date(Date.now() + 330 * 60_000).getUTCHours();
+  assert.equal(d.series.length, hour + 1);   // up to the current hour, not the future
+  const empty = d.series.find(p => !p.visits);
+  if (empty) assert.equal(empty.bounce_rate, null);
+  assert.equal(d.series.reduce((n, p) => n + p.pageviews, 0), 3);
+
+  // Bad filter keys are ignored, not passed to SQL.
+  const bad = (await req(q + '&filters=' + encodeURIComponent(JSON.stringify({ 'name; DROP TABLE events': 'x' })), { cookie: alice }));
+  assert.equal(bad.status, 200);
+  assert.equal(bad.data.visitors, 2);
 });
 
 test('admin email claims the legacy sites with their old data', async () => {
@@ -104,7 +176,7 @@ test('admin email claims the legacy sites with their old data', async () => {
 
 test('a user cannot delete another user\'s site', async () => {
   assert.equal((await req('/api/sites?domain=alice-shop.com', { method: 'DELETE', cookie: owner })).status, 404);
-  assert.deepEqual((await req('/api/sites', { cookie: alice })).data, ['alice-shop.com']);
+  assert.ok((await req('/api/sites', { cookie: alice })).data.includes('alice-shop.com'));
 });
 
 test('cross-site requests are rejected', async () => {
@@ -114,7 +186,7 @@ test('cross-site requests are rejected', async () => {
 
 test('deleting a site removes its data and stops tracking', async () => {
   assert.equal((await req('/api/sites?domain=alice-shop.com', { method: 'DELETE', cookie: alice })).status, 200);
-  assert.deepEqual((await req('/api/sites', { cookie: alice })).data, []);
+  assert.deepEqual((await req('/api/sites', { cookie: alice })).data, ['flow.com']);
   assert.equal((await event('alice-shop.com')).status, 403);
 });
 

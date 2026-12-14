@@ -1,145 +1,430 @@
-(function () {
+(() => {
   'use strict';
-  var $ = function (id) { return document.getElementById(id); };
-  var siteSel = $('site'), periodSel = $('period');
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;   // visitor data is only ever set as text
+    return e;
+  };
+  const SVG = 'http://www.w3.org/2000/svg';
+  const svg = (tag, attrs) => {
+    const e = document.createElementNS(SVG, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  };
 
-  function fmtNum(n) {
-    if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
-    if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
-    return String(n);
-  }
-  function fmtDur(s) {
-    if (!s) return '0s';
-    var m = Math.floor(s / 60), r = s % 60;
-    return m ? m + 'm ' + r + 's' : r + 's';
+  // ---------- Formatting ----------
+  const fmtNum = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M'
+    : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
+  const fmtDur = s => {
+    s = Math.round(s || 0);
+    if (s < 60) return s + 's';
+    const m = Math.floor(s / 60);
+    return m < 60 ? m + 'm ' + (s % 60) + 's' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  };
+  const METRICS = [
+    { key: 'visitors', label: 'Unique visitors', fmt: fmtNum },
+    { key: 'visits', label: 'Total visits', fmt: fmtNum },
+    { key: 'pageviews', label: 'Pageviews', fmt: fmtNum },
+    { key: 'views_per_visit', label: 'Views per visit', fmt: n => String(Math.round(n * 100) / 100), decimal: true },
+    { key: 'bounce_rate', label: 'Bounce rate', fmt: n => n + '%', lowerIsBetter: true },
+    { key: 'visit_duration', label: 'Visit duration', fmt: fmtDur },
+  ];
+  const metricOf = k => METRICS.find(m => m.key === k) || METRICS[0];
+
+  const regionNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
+  const countryName = c => { try { return (regionNames && /^[A-Z]{2}$/.test(c) && regionNames.of(c)) || c; } catch { return c; } };
+  const flag = c => /^[A-Z]{2}$/.test(c) ? String.fromCodePoint(...[...c].map(ch => 0x1F1A5 + ch.charCodeAt(0))) : '🌐';
+
+  // ---------- Dates (all in the viewer's local time) ----------
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+  const today = () => ymd(new Date());
+  const monthStart = (s, delta = 0) => { const d = parse(s); return ymd(new Date(d.getFullYear(), d.getMonth() + delta, 1)); };
+  const monthEnd = s => { const d = parse(s); return ymd(new Date(d.getFullYear(), d.getMonth() + 1, 0)); };
+  const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5) + 1;
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const fmtDay = (s, year) => { const d = parse(s); return d.getDate() + ' ' + MONTHS[d.getMonth()] + (year ? ' ' + d.getFullYear() : ''); };
+
+  const PRESETS = [
+    { key: 'today', label: 'Today', range: t => [t, t] },
+    { key: 'yesterday', label: 'Yesterday', range: t => [addDays(t, -1), addDays(t, -1)] },
+    { key: '7d', label: 'Last 7 days', range: t => [addDays(t, -6), t] },
+    { key: '30d', label: 'Last 30 days', range: t => [addDays(t, -29), t] },
+    { key: 'month', label: 'This month', range: t => [monthStart(t), t] },
+    { key: 'lastmonth', label: 'Last month', range: t => [monthStart(t, -1), monthEnd(monthStart(t, -1))] },
+    { key: '12mo', label: 'Last 12 months', range: t => [monthStart(t, -11), t] },
+  ];
+
+  // ---------- State (kept in the URL so reload and sharing keep the view) ----------
+  const qs = new URLSearchParams(location.search);
+  const state = { site: qs.get('site') || localStorage.getItem('site') || '', from: '', to: '',
+    filters: {}, metric: qs.get('metric') || 'visitors', tabs: {}, expanded: {} };
+  try { const f = JSON.parse(qs.get('filters') || '{}'); if (f && typeof f === 'object') state.filters = f; } catch {}
+  {
+    const p = PRESETS.find(x => x.key === (qs.get('period') || '7d'));
+    const r = p ? p.range(today()) : PRESETS[2].range(today());
+    const valid = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+    state.from = valid(qs.get('from')) ? qs.get('from') : r[0];
+    state.to = valid(qs.get('to')) ? qs.get('to') : r[1];
   }
 
-  // Build DOM with textContent only (labels come from visitors, never use innerHTML).
-  function list(id, rows) {
-    var el = $(id); el.textContent = '';
-    if (!rows.length) { var e = document.createElement('div'); e.className = 'empty'; e.textContent = 'No data yet'; el.appendChild(e); return; }
-    var max = rows[0].visitors || 1;
-    rows.forEach(function (r) {
-      var row = document.createElement('div'); row.className = 'row';
-      var fill = document.createElement('div'); fill.className = 'fill'; fill.style.width = (r.visitors / max * 100) + '%';
-      var label = document.createElement('span'); label.textContent = r.label; label.title = r.label;
-      var n = document.createElement('span'); n.className = 'n'; n.textContent = fmtNum(r.visitors);
-      row.append(fill, label, n); el.appendChild(row);
+  function saveUrl() {
+    const p = new URLSearchParams();
+    if (state.site) p.set('site', state.site);
+    const preset = currentPreset();
+    if (preset) { if (preset.key !== '7d') p.set('period', preset.key); }
+    else { p.set('from', state.from); p.set('to', state.to); }
+    if (Object.keys(state.filters).length) p.set('filters', JSON.stringify(state.filters));
+    if (state.metric !== 'visitors') p.set('metric', state.metric);
+    history.replaceState(null, '', p.toString() ? '?' + p : location.pathname);
+  }
+
+  const currentPreset = () => PRESETS.find(p => { const r = p.range(today()); return r[0] === state.from && r[1] === state.to; });
+
+  // ---------- API ----------
+  function api(path, opts = {}) {
+    if (opts.body) opts.headers = { 'Content-Type': 'application/json' };
+    return fetch(path, opts).then(r => {
+      if (r.status === 401) { location.href = '/login'; throw new Error('Not logged in'); }
+      return r.json().then(d => { if (!r.ok) throw new Error(d.error || 'Something went wrong'); return d; });
     });
   }
 
-  function svg(tag, attrs) {
-    var e = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
-    return e;
+  // ---------- Date picker ----------
+  function renderRange() {
+    const p = currentPreset();
+    const sameYear = parse(state.from).getFullYear() === parse(state.to).getFullYear();
+    $('range-btn').textContent = p ? p.label : state.from === state.to ? fmtDay(state.from, true)
+      : fmtDay(state.from, !sameYear) + ' – ' + fmtDay(state.to, true);
+    $('next').disabled = state.to >= today();
+    const box = $('presets'); box.textContent = '';
+    for (const pr of PRESETS) {
+      const b = el('button', 'opt' + (p && p.key === pr.key ? ' on' : ''), pr.label);
+      b.type = 'button'; b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => { [state.from, state.to] = pr.range(today()); closeMenu(); refresh(); });
+      box.appendChild(b);
+    }
+    $('custom-from').value = state.from; $('custom-to').value = state.to;
+    $('custom-from').max = $('custom-to').max = today();
+  }
+  const openMenu = () => { $('range-menu').classList.remove('hidden'); $('range-btn').setAttribute('aria-expanded', 'true'); };
+  const closeMenu = () => { $('range-menu').classList.add('hidden'); $('range-btn').setAttribute('aria-expanded', 'false'); };
+  $('range-btn').addEventListener('click', e => { e.stopPropagation(); $('range-menu').classList.contains('hidden') ? openMenu() : closeMenu(); });
+  $('range-menu').addEventListener('click', e => e.stopPropagation());
+  document.addEventListener('click', closeMenu);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+  $('custom-form').addEventListener('submit', e => {
+    e.preventDefault();
+    let a = $('custom-from').value, b = $('custom-to').value;
+    if (!a || !b) return;
+    if (a > b) [a, b] = [b, a];
+    state.from = a; state.to = b; closeMenu(); refresh();
+  });
+  function shift(dir) {
+    const wholeMonths = state.from === monthStart(state.from) && (state.to === monthEnd(state.to) || state.to === today()) &&
+      monthStart(state.to) === state.from;
+    if (wholeMonths) {
+      state.from = monthStart(state.from, dir);
+      state.to = monthEnd(state.from);
+    } else {
+      const n = daysBetween(state.from, state.to) * dir;
+      state.from = addDays(state.from, n); state.to = addDays(state.to, n);
+    }
+    refresh();
+  }
+  $('prev').addEventListener('click', () => shift(-1));
+  $('next').addEventListener('click', () => shift(1));
+
+  // ---------- Filters ----------
+  const FILTER_OF = { channels: 'channel', sources: 'source', campaigns: 'campaign', pages: 'page', entry_pages: 'page',
+    exit_pages: 'page', countries: 'country', devices: 'device', browsers: 'browser', os: 'os', goals: 'goal' };
+  const FILTER_NAMES = { channel: 'Channel', source: 'Source', campaign: 'Campaign', page: 'Page', country: 'Country',
+    device: 'Device', browser: 'Browser', os: 'OS', goal: 'Goal' };
+
+  function renderChips() {
+    const box = $('chips'); box.textContent = '';
+    for (const [k, v] of Object.entries(state.filters)) {
+      const chip = el('span', 'chip');
+      chip.append(FILTER_NAMES[k] + ' is ', el('b', null, k === 'country' ? countryName(v) : v));
+      const x = el('button', null, '×'); x.type = 'button'; x.setAttribute('aria-label', 'Remove filter ' + FILTER_NAMES[k]);
+      x.addEventListener('click', () => { delete state.filters[k]; refresh(); });
+      chip.appendChild(x); box.appendChild(chip);
+    }
+    if (Object.keys(state.filters).length > 1) {
+      const clear = el('button', 'ghost', 'Clear all'); clear.type = 'button';
+      clear.addEventListener('click', () => { state.filters = {}; refresh(); });
+      box.appendChild(clear);
+    }
   }
 
-  function chart(series) {
-    var box = $('chart'); box.textContent = '';
-    var W = 1000, H = 240, P = { l: 40, r: 28, t: 12, b: 26 };
-    var s = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Visitors over time' });
-    var cs = getComputedStyle(document.documentElement);
-    var accent = cs.getPropertyValue('--accent').trim(), line = cs.getPropertyValue('--line').trim(), muted = cs.getPropertyValue('--muted').trim();
-    if (!series.length) {
-      var t = svg('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', fill: muted, 'font-size': 14 }); t.textContent = 'No data for this period';
-      s.appendChild(t); box.appendChild(s); return;
+  // ---------- KPIs ----------
+  function renderKpis(d) {
+    const box = $('kpis'); box.textContent = '';
+    for (const m of METRICS) {
+      const b = el('button', 'kpi'); b.type = 'button'; b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(m.key === state.metric));
+      b.append(el('span', 'label', m.label), el('span', 'value', m.fmt(d[m.key])));
+      const c = d.changes[m.key];
+      let cls = 'delta', txt;
+      if (c === null) txt = 'new';
+      else if (c === 0) txt = 'no change';
+      else {
+        const up = c > 0;
+        txt = (up ? '▲ ' : '▼ ') + Math.abs(c) + '%';
+        cls += (up !== !!m.lowerIsBetter) ? ' good' : ' bad';
+      }
+      const delta = el('span', cls, txt); delta.title = 'Compared with the previous ' + d.days + (d.days === 1 ? ' day' : ' days');
+      b.appendChild(delta);
+      b.addEventListener('click', () => { state.metric = m.key; saveUrl(); renderKpis(d); chart(d); });
+      box.appendChild(b);
     }
-    var raw = Math.max.apply(null, series.map(function (d) { return d.visitors; }));
-    var max = Math.max(2, Math.ceil(raw / 2) * 2); // even number so the middle gridline is a whole number
-    var iw = W - P.l - P.r, ih = H - P.t - P.b;
-    var x = function (i) { return P.l + (series.length === 1 ? iw / 2 : i * iw / (series.length - 1)); };
-    var y = function (v) { return P.t + ih - v / max * ih; };
-    [0, 0.5, 1].forEach(function (f) {
-      var yy = P.t + ih - f * ih;
-      s.appendChild(svg('line', { x1: P.l, x2: W - P.r, y1: yy, y2: yy, stroke: line, 'stroke-width': 1 }));
-      var lab = svg('text', { x: P.l - 6, y: yy + 4, 'text-anchor': 'end', fill: muted, 'font-size': 11 }); lab.textContent = fmtNum(Math.round(max * f));
+  }
+
+  // ---------- Chart ----------
+  function niceMax(raw, decimal) {
+    if (!raw) return decimal ? 1 : 2;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (const f of [1, 2, 4, 5, 10]) {
+      const v = f * mag;
+      if (v >= raw && (decimal || Number.isInteger(v / 2))) return v;
+    }
+    return 10 * mag;
+  }
+  function bucketLabel(t, bucket, long) {
+    if (bucket === 'hour') return long ? fmtDay(t.slice(0, 10), true) + ', ' + t.slice(11) : t.slice(11);
+    if (bucket === 'month') { const [y, m] = t.split('-'); return MONTHS[m - 1] + (long ? ' ' + y : " '" + y.slice(2)); }
+    return fmtDay(t, long);
+  }
+
+  let lastData = null;
+  function chart(d) {
+    lastData = d;
+    const m = metricOf(state.metric);
+    $('chart-title').textContent = m.label;
+    const box = $('chart'); box.textContent = '';
+    const W = Math.max(box.clientWidth, 300), H = box.clientHeight || 260;
+    const P = { l: 44, r: 16, t: 14, b: 28 };
+    const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', tabindex: '0',
+      'aria-label': `${m.label} over time. Use the arrow keys to read values.` });
+    const cs = getComputedStyle(document.documentElement);
+    const col = v => cs.getPropertyValue(v).trim();
+    const series = d.series, n = series.length;
+    const cur = series.map(p => p[m.key]), prev = series.map(p => p.prev[m.key]);
+    const max = niceMax(Math.max(0, ...cur.filter(v => v != null), ...prev.filter(v => v != null)), m.decimal);
+    const iw = W - P.l - P.r, ih = H - P.t - P.b;
+    const x = i => P.l + (n === 1 ? iw / 2 : (i * iw) / (n - 1));
+    const y = v => P.t + ih - (v / max) * ih;
+
+    for (const f of [0, 0.5, 1]) {
+      const yy = y(max * f);
+      s.appendChild(svg('line', { x1: P.l, x2: W - P.r, y1: yy, y2: yy, stroke: col('--line'), 'stroke-width': 1 }));
+      const lab = svg('text', { x: P.l - 8, y: yy + 4, 'text-anchor': 'end', fill: col('--muted'), 'font-size': 11 });
+      lab.textContent = m.fmt(m.decimal ? Math.round(max * f * 100) / 100 : Math.round(max * f));
+      s.appendChild(lab);
+    }
+    const step = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 90))));
+    series.forEach((p, i) => {
+      if (i % step) return;
+      const lab = svg('text', { x: x(i), y: H - 8, 'text-anchor': i === 0 && n > 1 ? 'start' : 'middle', fill: col('--muted'), 'font-size': 11 });
+      lab.textContent = bucketLabel(p.t, d.bucket);
       s.appendChild(lab);
     });
-    var pts = series.map(function (d, i) { return x(i) + ',' + y(d.visitors); });
-    s.appendChild(svg('polygon', { points: x(0) + ',' + (P.t + ih) + ' ' + pts.join(' ') + ' ' + x(series.length - 1) + ',' + (P.t + ih), fill: accent, opacity: 0.12 }));
-    s.appendChild(svg('polyline', { points: pts.join(' '), fill: 'none', stroke: accent, 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke' }));
-    var step = Math.ceil(series.length / 8);
-    series.forEach(function (d, i) {
-      var c = svg('circle', { cx: x(i), cy: y(d.visitors), r: 3, fill: accent });
-      var tip = svg('title', {}); tip.textContent = d.t + ': ' + d.visitors + ' visitors, ' + d.pageviews + ' pageviews';
-      c.appendChild(tip); s.appendChild(c);
-      if (i % step === 0) {
-        var lab = svg('text', { x: x(i), y: H - 6, 'text-anchor': 'middle', fill: muted, 'font-size': 11 });
-        lab.textContent = d.t.length > 10 ? d.t.slice(11) : d.t.slice(5);
-        s.appendChild(lab);
+
+    const defs = svg('defs', {});
+    const grad = svg('linearGradient', { id: 'area', x1: 0, y1: 0, x2: 0, y2: 1 });
+    grad.append(svg('stop', { offset: 0, 'stop-color': col('--accent'), 'stop-opacity': 0.22 }),
+      svg('stop', { offset: 1, 'stop-color': col('--accent'), 'stop-opacity': 0 }));
+    defs.appendChild(grad); s.appendChild(defs);
+
+    // Averages are null where there were no visits: draw separate runs with gaps between them.
+    const runs = arr => {
+      const out = []; let run = [];
+      arr.forEach((v, i) => { if (v == null) { if (run.length) out.push(run); run = []; } else run.push(i); });
+      if (run.length) out.push(run);
+      return out;
+    };
+    const pts = (arr, idx) => idx.map(i => x(i) + ',' + y(arr[i])).join(' ');
+    for (const r of runs(prev)) s.appendChild(svg('polyline', { points: pts(prev, r), fill: 'none', stroke: col('--prev'),
+      'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'stroke-linejoin': 'round' }));
+    for (const r of runs(cur)) {
+      s.appendChild(svg('polygon', { points: `${x(r[0])},${P.t + ih} ${pts(cur, r)} ${x(r[r.length - 1])},${P.t + ih}`, fill: 'url(#area)' }));
+      s.appendChild(svg('polyline', { points: pts(cur, r), fill: 'none', stroke: col('--accent'), 'stroke-width': 2,
+        'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    }
+    if (n <= 31) cur.forEach((v, i) => { if (v != null) s.appendChild(svg('circle', { cx: x(i), cy: y(v), r: 3, fill: col('--accent') })); });
+
+    // Crosshair + tooltip: snaps to the nearest bucket, works with mouse, touch and keyboard.
+    const hair = svg('line', { y1: P.t, y2: P.t + ih, stroke: col('--muted'), 'stroke-width': 1, visibility: 'hidden' });
+    const dot = svg('circle', { r: 5, fill: col('--accent'), stroke: col('--card'), 'stroke-width': 2, visibility: 'hidden' });
+    s.append(hair, dot);
+    const hit = svg('rect', { x: P.l - 10, y: 0, width: iw + 20, height: H, fill: 'transparent' });
+    s.appendChild(hit);
+    const tip = $('tooltip');
+    let active = -1;
+    const show = i => {
+      active = i = Math.max(0, Math.min(n - 1, i));
+      hair.setAttribute('x1', x(i)); hair.setAttribute('x2', x(i)); hair.setAttribute('visibility', 'visible');
+      dot.setAttribute('cx', x(i)); dot.setAttribute('cy', y(cur[i] || 0)); dot.setAttribute('visibility', cur[i] == null ? 'hidden' : 'visible');
+      tip.textContent = '';
+      tip.appendChild(el('div', 'when', bucketLabel(series[i].t, d.bucket, true)));
+      const line = (val, label, key) => { const r = el('div', 'line'); r.append(el('i', 'key ' + key), el('b', null, val == null ? 'no visits' : m.fmt(val)), el('span', 'muted', val == null ? '' : label)); return r; };
+      tip.append(line(cur[i], m.label.toLowerCase(), 'now'), line(prev[i], 'previous period', 'prev'));
+      tip.classList.remove('hidden');
+      const box2 = box.getBoundingClientRect(), host = box.parentElement.getBoundingClientRect();
+      const left = box2.left - host.left + (x(i) / W) * box2.width;
+      const tw = tip.offsetWidth;
+      tip.style.left = Math.min(Math.max(left - tw / 2, 8), host.width - tw - 8) + 'px';
+      tip.style.top = Math.max(4, box2.top - host.top + (y(cur[i] || 0) / H) * box2.height - tip.offsetHeight - 14) + 'px';
+    };
+    const hide = () => { active = -1; hair.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.classList.add('hidden'); };
+    const fromEvent = e => {
+      const r = s.getBoundingClientRect();
+      const px = ((e.clientX - r.left) / r.width) * W;
+      return n === 1 ? 0 : Math.round(((px - P.l) / iw) * (n - 1));
+    };
+    s.addEventListener('pointermove', e => show(fromEvent(e)));
+    s.addEventListener('pointerleave', hide);
+    s.addEventListener('blur', hide);
+    s.addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault(); show(active < 0 ? n - 1 : active + (e.key === 'ArrowRight' ? 1 : -1));
       }
     });
     box.appendChild(s);
-  }
 
-  // fetch() wrapper: JSON in/out, sends the user to /login when the session has expired.
-  function api(path, opts) {
-    opts = opts || {};
-    if (opts.body) opts.headers = { 'Content-Type': 'application/json' };
-    return fetch(path, opts).then(function (r) {
-      if (r.status === 401) { location.href = '/login'; throw new Error('Not logged in'); }
-      return r.json().then(function (d) {
-        if (!r.ok) throw new Error(d.error || 'Something went wrong');
-        return d;
-      });
+    // Same numbers as a table for screen readers.
+    const table = $('chart-table'); table.textContent = '';
+    const head = el('tr'); head.append(el('th', null, 'Period'), el('th', null, m.label), el('th', null, 'Previous period'));
+    table.appendChild(head);
+    series.forEach((p, i) => { const r = el('tr'); r.append(el('td', null, bucketLabel(p.t, d.bucket, true)), el('td', null, cur[i] == null ? '–' : m.fmt(cur[i])), el('td', null, prev[i] == null ? '–' : m.fmt(prev[i]))); table.appendChild(r); });
+  }
+  let resizeTimer;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => lastData && chart(lastData), 120); });
+
+  // ---------- Breakdown panels ----------
+  const EMPTY = {
+    campaigns: 'No campaign visits yet. Add ?utm_campaign=name to the links you share.',
+    goals: 'No goals yet. Call analytics(\'Signup\') from your site to track one.',
+  };
+  function renderPanel(panel, d) {
+    const tabs = [...panel.querySelectorAll('.tabs button')];
+    const key = state.tabs[panel.dataset.panel] || tabs[0].dataset.key;
+    tabs.forEach(t => t.classList.toggle('on', t.dataset.key === key));
+    const list = panel.querySelector('.list'); list.textContent = '';
+    const rows = d[key] || [];
+    if (!rows.length) { list.appendChild(el('div', 'empty', EMPTY[key] || 'No data for this period')); return; }
+
+    const goal = key === 'goals';
+    const head = el('div', 'list-head');
+    const hc = el('span', 'cols');
+    if (goal) hc.append(el('span', null, 'Visitors'), el('span', null, 'Events'), el('span', null, 'Conv.'));
+    else hc.append(el('span', null, 'Visitors'));
+    head.append(el('span', null, { pages: 'Page', entry_pages: 'Entry page', exit_pages: 'Exit page', countries: 'Country',
+      channels: 'Channel', sources: 'Source', campaigns: 'Campaign', devices: 'Device', browsers: 'Browser', os: 'OS', goals: 'Goal' }[key]), hc);
+    list.appendChild(head);
+
+    const open = state.expanded[key];
+    const max = rows[0].visitors || 1;
+    rows.slice(0, open ? 50 : 8).forEach(r => {
+      const row = el('button', 'row'); row.type = 'button';
+      const filterKey = FILTER_OF[key];
+      const label = key === 'countries' ? countryName(r.label) : r.label;
+      row.title = 'Filter by ' + label;
+      const fill = el('span', 'fill'); fill.style.width = (r.visitors / max) * 100 + '%';
+      const name = el('span', 'name');
+      if (key === 'countries') name.appendChild(el('span', 'flag', flag(r.label)));
+      name.appendChild(el('span', null, label));
+      const cols = el('span', 'cols');
+      cols.appendChild(el('span', null, fmtNum(r.visitors)));
+      if (goal) cols.append(el('span', 'sub', fmtNum(r.events)), el('span', 'sub', r.cr + '%'));
+      row.append(fill, name, cols);
+      row.addEventListener('click', () => { state.filters[filterKey] = r.label; refresh(); });
+      list.appendChild(row);
     });
+    if (rows.length > 8) {
+      const more = el('button', 'ghost more', open ? 'Show less' : `Show all ${rows.length}`); more.type = 'button';
+      more.addEventListener('click', () => { state.expanded[key] = !open; renderPanel(panel, d); });
+      list.appendChild(more);
+    }
   }
+  document.querySelectorAll('.panel').forEach(panel => {
+    panel.querySelectorAll('.tabs button').forEach(t => t.addEventListener('click', () => {
+      state.tabs[panel.dataset.panel] = t.dataset.key;
+      if (lastData) renderPanel(panel, lastData);
+    }));
+  });
 
+  // ---------- Loading ----------
+  let seq = 0;
+  function load() {
+    if (!state.site) return;
+    const my = ++seq;
+    $('snippet').textContent = `<script defer data-domain="${state.site}" src="${location.origin}/js/s.js"></script>`;
+    $('stats').classList.add('loading');
+    const p = new URLSearchParams({ site: state.site, from: state.from, to: state.to,
+      tzo: String(-new Date().getTimezoneOffset()), filters: JSON.stringify(state.filters) });
+    return api('/api/stats?' + p).then(d => {
+      if (my !== seq) return;
+      $('stats').classList.remove('loading');
+      $('realtime').textContent = d.realtime;
+      $('site-status').textContent = d.pageviews || Object.keys(state.filters).length ? ''
+        : 'No pageviews in this period yet. Add the tracking code, then open your site.';
+      renderKpis(d);
+      chart(d);
+      document.querySelectorAll('.panel').forEach(panel => renderPanel(panel, d));
+    }).catch(() => { if (my === seq) $('stats').classList.remove('loading'); });
+  }
+  function refresh() { renderRange(); renderChips(); saveUrl(); load(); }
+
+  // ---------- Sites ----------
   function showAddSite(show, required) {
     $('add-site').classList.toggle('hidden', !show);
     $('add-site-cancel').classList.toggle('hidden', !!required);
     $('add-site-error').textContent = '';
     if (show) $('new-domain').focus();
   }
-
-  function load() {
-    var site = siteSel.value; if (!site) return;
-    $('snippet').textContent = '<script defer data-domain="' + site + '" src="' + location.origin + '/js/s.js"></script>';
-    api('/api/stats?site=' + encodeURIComponent(site) + '&period=' + periodSel.value).then(function (d) {
-      $('k-visitors').textContent = fmtNum(d.visitors);
-      $('k-pageviews').textContent = fmtNum(d.pageviews);
-      $('k-bounce').textContent = d.bounce_rate + '%';
-      $('k-duration').textContent = fmtDur(d.visit_duration);
-      $('realtime').textContent = d.realtime;
-      $('site-status').textContent = d.pageviews ? '' : 'Waiting for the first pageview. Add the snippet, then open your site.';
-      chart(d.series);
-      ['sources', 'pages', 'countries', 'devices', 'browsers', 'os', 'goals'].forEach(function (k) { list(k, d[k]); });
-    });
-  }
-
   function loadSites(select) {
-    return api('/api/sites').then(function (sites) {
-      siteSel.textContent = '';
-      var none = !sites.length;
-      ['stats', 'live-box', 'site', 'period', 'add-site-btn'].forEach(function (id) { $(id).classList.toggle('hidden', none); });
-      if (none) { showAddSite(true, true); return; }
+    return api('/api/sites').then(sites => {
+      const sel = $('site'); sel.textContent = '';
+      const none = !sites.length;
+      ['stats', 'toolbar', 'chips'].forEach(id => $(id).classList.toggle('hidden', none));
+      if (none) { state.site = ''; showAddSite(true, true); return; }
       showAddSite(false);
-      sites.forEach(function (s) { var o = document.createElement('option'); o.value = o.textContent = s; siteSel.appendChild(o); });
-      var saved = select || localStorage.getItem('site');
-      if (saved && sites.indexOf(saved) !== -1) siteSel.value = saved;
-      load();
+      for (const s of sites) { const o = el('option', null, s); o.value = s; sel.appendChild(o); }
+      const want = select || state.site;
+      state.site = sites.includes(want) ? want : sites[0];
+      sel.value = state.site;
+      refresh();
     });
   }
-
-  api('/api/me').then(function (me) { $('me').textContent = me.email; loadSites(); });
-
-  siteSel.addEventListener('change', function () { localStorage.setItem('site', siteSel.value); load(); });
-  periodSel.addEventListener('change', load);
-  $('add-site-btn').addEventListener('click', function () { showAddSite(true); });
-  $('add-site-cancel').addEventListener('click', function () { showAddSite(false); });
-  $('add-site-form').addEventListener('submit', function (e) {
+  $('site').addEventListener('change', () => {
+    state.site = $('site').value; state.filters = {}; localStorage.setItem('site', state.site); refresh();
+  });
+  $('add-site-btn').addEventListener('click', () => showAddSite(true));
+  $('add-site-cancel').addEventListener('click', () => showAddSite(false));
+  $('add-site-form').addEventListener('submit', e => {
     e.preventDefault();
     api('/api/sites', { method: 'POST', body: JSON.stringify({ domain: $('new-domain').value }) })
-      .then(function (d) { $('new-domain').value = ''; localStorage.setItem('site', d.domain); return loadSites(d.domain); })
-      .catch(function (err) { $('add-site-error').textContent = err.message; });
+      .then(d => { $('new-domain').value = ''; localStorage.setItem('site', d.domain); state.filters = {}; return loadSites(d.domain); })
+      .catch(err => { $('add-site-error').textContent = err.message; });
   });
-  $('delete-site').addEventListener('click', function () {
-    var site = siteSel.value;
-    if (!site || !confirm('Remove ' + site + ' and delete all its data? This cannot be undone.')) return;
-    api('/api/sites?domain=' + encodeURIComponent(site), { method: 'DELETE' }).then(function () { loadSites(); });
+  $('delete-site').addEventListener('click', () => {
+    const site = state.site;
+    if (!site || !confirm(`Remove ${site} and delete all its data? This cannot be undone.`)) return;
+    api('/api/sites?domain=' + encodeURIComponent(site), { method: 'DELETE' }).then(() => { state.site = ''; loadSites(); });
   });
-  $('logout').addEventListener('click', function () {
-    api('/api/logout', { method: 'POST' }).then(function () { location.href = '/login'; });
+  $('copy').addEventListener('click', () => {
+    navigator.clipboard.writeText($('snippet').textContent).then(() => {
+      $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
+    });
   });
-  setInterval(function () { if (!document.hidden) load(); }, 30000);
+  $('logout').addEventListener('click', () => api('/api/logout', { method: 'POST' }).then(() => { location.href = '/login'; }));
+
+  api('/api/me').then(me => { $('me').textContent = me.email; return loadSites(); });
+  // Keep live numbers fresh while the range includes today.
+  setInterval(() => { if (!document.hidden && state.to >= today() && $('range-menu').classList.contains('hidden')) load(); }, 30000);
 })();
