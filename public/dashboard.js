@@ -91,7 +91,7 @@
   fetch('/api/sites').then(function (r) { return r.json(); }).then(function (sites) {
     if (!sites.length) {
       $('snippet').textContent = '<script defer data-domain="yourdomain.com" src="' + location.origin + '/script.js"></script>';
-      var o = document.createElement('option'); o.textContent = 'No sites yet'; siteSel.appendChild(o); return;
+      var o = document.createElement('option'); o.value = ''; o.textContent = 'No sites yet'; siteSel.appendChild(o); return;
     }
     sites.forEach(function (s) { var o = document.createElement('option'); o.value = o.textContent = s; siteSel.appendChild(o); });
     load();
