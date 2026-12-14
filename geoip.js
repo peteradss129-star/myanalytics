@@ -1,10 +1,12 @@
-// Minimal, dependency-free MaxMind DB (.mmdb) reader for country lookups,
-// plus an auto-downloader for the free DB-IP "IP to Country Lite" database
-// (CC BY 4.0, https://db-ip.com). Only what a country lookup needs.
+// Minimal, dependency-free MaxMind DB (.mmdb) reader, plus an auto-downloader for
+// the free DB-IP "IP to City Lite" database (CC BY 4.0, https://db-ip.com).
+// GEOIP_EDITION=country uses the much smaller country-only database instead.
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const net = require('node:net');
+const { pipeline } = require('node:stream/promises');
+const { Readable } = require('node:stream');
 
 const METADATA_MARKER = Buffer.from([0xab, 0xcd, 0xef, ...Buffer.from('MaxMind.com')]);
 
@@ -118,29 +120,37 @@ function ipv6Bytes(ip) {
 }
 
 // ---------- Auto-download (monthly) ----------
+const EDITION = process.env.GEOIP_EDITION === 'country' ? 'country' : 'city';
 let db = null;
 
 function load(file) {
-  try { db = new MMDB(fs.readFileSync(file)); console.log(`GeoIP loaded: ${db.meta.database_type} (${new Date(db.meta.build_epoch * 1000).toISOString().slice(0, 10)})`); }
-  catch (e) { console.error('GeoIP load failed:', e.message); }
+  try {
+    db = new MMDB(fs.readFileSync(file));
+    console.log(`GeoIP loaded: ${db.meta.database_type} (${new Date(db.meta.build_epoch * 1000).toISOString().slice(0, 10)})`);
+    return true;
+  } catch (e) { console.error('GeoIP load failed:', e.message); return false; }
 }
 
+// Streams the gzip straight to disk so the ~130 MB city file never sits in memory twice.
 async function download(file) {
   const now = new Date();
+  const tmp = file + '.tmp';
   for (const back of [0, 1]) {
     const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1));
     const ym = d.toISOString().slice(0, 7);
-    const url = `https://download.db-ip.com/free/dbip-country-lite-${ym}.mmdb.gz`;
+    const url = `https://download.db-ip.com/free/dbip-${EDITION}-lite-${ym}.mmdb.gz`;
     try {
       const res = await fetch(url);
-      if (!res.ok) continue;
-      const buf = zlib.gunzipSync(Buffer.from(await res.arrayBuffer()));
-      new MMDB(buf); // validate before replacing
-      fs.writeFileSync(file + '.tmp', buf);
-      fs.renameSync(file + '.tmp', file);
-      console.log('GeoIP downloaded', ym);
+      if (!res.ok || !res.body) continue;
+      await pipeline(Readable.fromWeb(res.body), zlib.createGunzip(), fs.createWriteStream(tmp));
+      new MMDB(fs.readFileSync(tmp)); // validate before replacing
+      fs.renameSync(tmp, file);
+      console.log(`GeoIP downloaded: ${EDITION} ${ym}`);
       return true;
-    } catch (e) { console.error('GeoIP download failed:', e.message); }
+    } catch (e) {
+      console.error('GeoIP download failed:', e.message);
+      fs.rmSync(tmp, { force: true });
+    }
   }
   return false;
 }
@@ -153,19 +163,36 @@ async function refresh(file) {
 
 function init(dir) {
   if (process.env.GEOIP === '0') return;
-  const file = process.env.GEOIP_PATH || path.join(dir, 'dbip-country-lite.mmdb');
-  if (fs.existsSync(file)) load(file);
-  refresh(file);
+  const file = process.env.GEOIP_PATH || path.join(dir, `dbip-${EDITION}-lite.mmdb`);
+  if (!(fs.existsSync(file) && load(file))) {
+    // Until the city file has downloaded, keep using a country file from an older version.
+    const old = path.join(dir, 'dbip-country-lite.mmdb');
+    if (old !== file && fs.existsSync(old)) load(old);
+  }
+  refresh(file).then(() => {
+    if (EDITION === 'city' && db && /City/.test(db.meta.database_type)) {
+      fs.rmSync(path.join(dir, 'dbip-country-lite.mmdb'), { force: true });
+    }
+  });
   setInterval(() => refresh(file), 864e5).unref();
 }
 
-function country(ip) {
+const name = v => (v && v.names && typeof v.names.en === 'string' ? v.names.en.slice(0, 100) : null);
+
+// { country: 'IN', region: 'Karnataka', city: 'Mangaluru' } or null.
+function lookup(ip) {
   if (!db || !ip) return null;
   try {
     const r = db.lookup(ip);
     const c = r && r.country && r.country.iso_code;
-    return c && /^[A-Z]{2}$/.test(c) ? c : null;
+    if (!c || !/^[A-Z]{2}$/.test(c)) return null;
+    return { country: c, region: name(r.subdivisions && r.subdivisions[0]), city: name(r.city) };
   } catch { return null; }
 }
 
-module.exports = { init, country, MMDB };
+function country(ip) {
+  const l = lookup(ip);
+  return l ? l.country : null;
+}
+
+module.exports = { init, lookup, country, MMDB };

@@ -67,7 +67,7 @@ db.exec(`
 // Columns added after the first release.
 {
   const cols = new Set(db.prepare('PRAGMA table_info(events)').all().map(c => c.name));
-  for (const c of ['utm_medium', 'utm_campaign', 'channel']) {
+  for (const c of ['utm_medium', 'utm_campaign', 'channel', 'region', 'city']) {
     if (!cols.has(c)) db.exec(`ALTER TABLE events ADD COLUMN ${c} TEXT`);
   }
 }
@@ -146,11 +146,13 @@ function clientIp(req) {
   return req.socket.remoteAddress || '';
 }
 
-function countryFrom(req) {
-  // Prefer a CDN header (Cloudflare / Vercel); otherwise look the IP up in the local GeoIP DB.
+function locationFrom(req) {
+  // Look the IP up in the local GeoIP DB; fall back to a CDN country header (Cloudflare / Vercel).
+  const l = geoip.lookup(clientIp(req));
+  if (l) return l;
   const c = req.headers['cf-ipcountry'] || req.headers['x-vercel-ip-country'];
-  if (c && /^[A-Z]{2}$/.test(String(c)) && c !== 'XX') return String(c);
-  return geoip.country(clientIp(req)) || 'Unknown';
+  if (c && /^[A-Z]{2}$/.test(String(c)) && c !== 'XX') return { country: String(c), region: null, city: null };
+  return { country: 'Unknown', region: null, city: null };
 }
 
 // Referrer hosts and utm_source values -> one friendly source name, so google.com,
@@ -401,8 +403,8 @@ if (!db.prepare("SELECT 1 FROM meta WHERE key = 'visit_attribution'").get()) {
 
 const insertEvent = db.prepare(`INSERT INTO events
   (ts, domain, name, pathname, visitor_id, session_id, source, country, browser, os, device,
-   utm_medium, utm_campaign, channel)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+   utm_medium, utm_campaign, channel, region, city)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
 async function handleEvent(req, res) {
   let body;
@@ -431,8 +433,9 @@ async function handleEvent(req, res) {
   });
   const { browser, os, device } = parseUA(ua);
 
-  insertEvent.run(now, domain, name, pathname, visitorId, visit.id, visit.source, countryFrom(req),
-    browser, os, device, visit.medium, visit.campaign, visit.channel);
+  const loc = locationFrom(req);
+  insertEvent.run(now, domain, name, pathname, visitorId, visit.id, visit.source, loc.country,
+    browser, os, device, visit.medium, visit.campaign, visit.channel, loc.region, loc.city);
   send(res, 202, 'ok');
 }
 
@@ -443,7 +446,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 864e5;
 const FILTERS = {
   page: 'pathname', source: 'source', channel: 'channel', campaign: 'utm_campaign', medium: 'utm_medium',
-  country: 'country', browser: 'browser', os: 'os', device: 'device', goal: 'name',
+  country: 'country', region: 'region', city: 'city', browser: 'browser', os: 'os', device: 'device', goal: 'name',
 };
 
 function parseQuery(q) {
@@ -560,6 +563,10 @@ function stats(domain, q) {
   const top = (col, where = `name = 'pageview'`) => all(`SELECT ${col} AS label,
       COUNT(DISTINCT visitor_id) AS visitors FROM events WHERE ${w.sql} AND ${where} AND ${col} IS NOT NULL
       GROUP BY ${col} ORDER BY visitors DESC, label LIMIT 50`);
+  // Regions and cities share names across countries (Punjab, Hyderabad), so keep the country too.
+  const place = col => all(`SELECT ${col} AS label, country, COUNT(DISTINCT visitor_id) AS visitors
+      FROM events WHERE ${w.sql} AND name = 'pageview' AND ${col} IS NOT NULL
+      GROUP BY ${col}, country ORDER BY visitors DESC, label LIMIT 50`);
   const edge = dir => all(`SELECT pathname AS label, COUNT(DISTINCT visitor_id) AS visitors FROM (
       SELECT pathname, visitor_id, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY ts ${dir}, id ${dir}) AS rn
       FROM events WHERE ${w.sql} AND name = 'pageview') WHERE rn = 1
@@ -577,7 +584,11 @@ function stats(domain, q) {
     series,
     channels: top('channel'), sources: top('source'), campaigns: top('utm_campaign'), mediums: top('utm_medium'),
     pages: top('pathname'), entry_pages: edge('ASC'), exit_pages: edge('DESC'),
-    countries: top('country'), browsers: top('browser'), os: top('os'), devices: top('device'),
+    countries: top('country'),
+    regions: place('region'), cities: place('city'),
+    map: all(`SELECT country AS label, COUNT(DISTINCT visitor_id) AS visitors FROM events
+      WHERE ${w.sql} AND name = 'pageview' GROUP BY country`),
+    browsers: top('browser'), os: top('os'), devices: top('device'),
     goals,
   };
 }
@@ -625,6 +636,7 @@ const ASSETS = {
   '/auth.js': [pub('auth.js'), 'application/javascript; charset=utf-8'],
   '/app.css': [pub('app.css'), 'text/css; charset=utf-8'],
   '/logo.svg': [pub('logo.svg'), 'image/svg+xml'],
+  '/world.json': [pub('world.json'), 'application/json'],
 };
 const HTML = 'text/html; charset=utf-8';
 

@@ -165,6 +165,24 @@ test('breakdowns, entry/exit pages, filters and comparison', async () => {
   assert.equal(bad.data.visitors, 2);
 });
 
+test('stores region and city and shows them by country', async () => {
+  const geoip = require('../geoip');
+  const real = geoip.lookup;
+  geoip.lookup = () => ({ country: 'IN', region: 'Karnataka', city: 'Mangaluru' });
+  try {
+    await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'geo.com' } });
+    assert.equal((await event('geo.com')).status, 202);
+  } finally { geoip.lookup = real; }
+  assert.equal((await event('geo.com', 'pageview', { ua: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/120.0' })).status, 202);
+  const s = (await req('/api/stats?site=geo.com', { cookie: alice })).data;
+  assert.deepEqual(s.regions, [{ label: 'Karnataka', country: 'IN', visitors: 1 }]);
+  assert.deepEqual(s.cities, [{ label: 'Mangaluru', country: 'IN', visitors: 1 }]);
+  assert.deepEqual(s.map.map(r => r.label).sort(), ['IN', 'Unknown']);
+  const f = (await req('/api/stats?site=geo.com&filters=' + encodeURIComponent(JSON.stringify({ city: 'Mangaluru' })), { cookie: alice })).data;
+  assert.equal(f.visitors, 1);
+  await req('/api/sites?domain=geo.com', { method: 'DELETE', cookie: alice });
+});
+
 test('admin email claims the legacy sites with their old data', async () => {
   const r = await req('/api/signup', { method: 'POST', body: { email: 'owner@example.com', password: 'owner-password' } });
   assert.equal(r.status, 201);

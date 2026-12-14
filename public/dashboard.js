@@ -141,8 +141,8 @@
 
   // ---------- Filters ----------
   const FILTER_OF = { channels: 'channel', sources: 'source', campaigns: 'campaign', pages: 'page', entry_pages: 'page',
-    exit_pages: 'page', countries: 'country', devices: 'device', browsers: 'browser', os: 'os', goals: 'goal' };
-  const FILTER_NAMES = { channel: 'Channel', source: 'Source', campaign: 'Campaign', page: 'Page', country: 'Country',
+    exit_pages: 'page', countries: 'country', regions: 'region', cities: 'city', map: 'country', devices: 'device', browsers: 'browser', os: 'os', goals: 'goal' };
+  const FILTER_NAMES = { channel: 'Channel', source: 'Source', campaign: 'Campaign', page: 'Page', country: 'Country', region: 'Region', city: 'City',
     device: 'Device', browser: 'Browser', os: 'OS', goal: 'Goal' };
 
   function renderChips() {
@@ -309,12 +309,74 @@
   const EMPTY = {
     campaigns: 'No campaign visits yet. Add ?utm_campaign=name to the links you share.',
     goals: 'No goals yet. Call analytics(\'Signup\') from your site to track one.',
+    regions: 'No region data for this period yet.',
+    cities: 'No city data for this period yet.',
   };
+
+  // ---------- World map ----------
+  let world = null;
+  const getWorld = () => world || (world = fetch('/world.json').then(r => r.json()));
+  function renderMap(list, d) {
+    const rows = (d.map || []).filter(r => /^[A-Z]{2}$/.test(r.label));
+    const by = new Map(rows.map(r => [r.label, r.visitors]));
+    const max = Math.max(1, ...rows.map(r => r.visitors));
+    // Sequential scale: one hue, 5 steps from a light wash to the full accent.
+    const STEPS = [30, 48, 65, 82, 100];
+    const step = v => STEPS[Math.min(4, Math.floor((v / max) * 5 - 1e-9))];
+    const fillFor = v => `color-mix(in oklab, var(--accent) ${step(v)}%, var(--card))`;
+    const wrap = el('div', 'map');
+    list.appendChild(wrap);
+    getWorld().then(wd => {
+      const s = svg('svg', { viewBox: `0 0 ${wd.w} ${wd.h}`, role: 'img', 'aria-label': 'Visitors by country on a world map' });
+      const tip = list.parentElement.querySelector('.map-tip');
+      for (const [iso, name, path] of wd.countries) {
+        const v = by.get(iso) || 0;
+        const p = svg('path', { d: path, class: v ? 'land on' : 'land' });
+        if (v) {
+          p.style.fill = fillFor(v);
+          p.setAttribute('tabindex', '0');
+          p.setAttribute('aria-label', `${countryName(iso)}: ${v} visitors`);
+          const showTip = e => {
+            tip.textContent = '';
+            const line = el('div', 'line');
+            line.append(el('span', 'flag', flag(iso)), el('b', null, fmtNum(v)), el('span', 'muted', (v === 1 ? 'visitor from ' : 'visitors from ') + countryName(iso)));
+            tip.appendChild(line);
+            tip.classList.remove('hidden');
+            const host = list.parentElement.getBoundingClientRect();
+            const r = e && e.clientX != null ? { x: e.clientX, y: e.clientY } : (() => { const b = p.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top }; })();
+            tip.style.left = Math.min(Math.max(r.x - host.left - tip.offsetWidth / 2, 8), host.width - tip.offsetWidth - 8) + 'px';
+            tip.style.top = Math.max(8, r.y - host.top - tip.offsetHeight - 14) + 'px';
+          };
+          p.addEventListener('pointermove', showTip);
+          p.addEventListener('focus', () => showTip());
+          const hideTip = () => tip.classList.add('hidden');
+          p.addEventListener('pointerleave', hideTip);
+          p.addEventListener('blur', hideTip);
+          p.addEventListener('click', () => { state.filters.country = iso; refresh(); });
+          p.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); state.filters.country = iso; refresh(); } });
+        } else {
+          const t = svg('title', {}); t.textContent = name || ''; p.appendChild(t);
+        }
+        s.appendChild(p);
+      }
+      wrap.appendChild(s);
+      // Legend: the five steps with the visitor counts they stand for.
+      const legend = el('div', 'map-legend');
+      legend.appendChild(el('span', 'muted', rows.length ? '1' : 'No visitors yet'));
+      if (rows.length) {
+        const bar = el('span', 'scale');
+        for (const st of STEPS) { const c = el('i'); c.style.background = `color-mix(in oklab, var(--accent) ${st}%, var(--card))`; bar.appendChild(c); }
+        legend.append(bar, el('span', 'muted', fmtNum(max) + ' visitors'));
+      }
+      wrap.appendChild(legend);
+    });
+  }
   function renderPanel(panel, d) {
     const tabs = [...panel.querySelectorAll('.tabs button')];
     const key = state.tabs[panel.dataset.panel] || tabs[0].dataset.key;
     tabs.forEach(t => t.classList.toggle('on', t.dataset.key === key));
     const list = panel.querySelector('.list'); list.textContent = '';
+    if (key === 'map') return renderMap(list, d);
     const rows = d[key] || [];
     if (!rows.length) { list.appendChild(el('div', 'empty', EMPTY[key] || 'No data for this period')); return; }
 
@@ -323,7 +385,7 @@
     const hc = el('span', 'cols');
     if (goal) hc.append(el('span', null, 'Visitors'), el('span', null, 'Events'), el('span', null, 'Conv.'));
     else hc.append(el('span', null, 'Visitors'));
-    head.append(el('span', null, { pages: 'Page', entry_pages: 'Entry page', exit_pages: 'Exit page', countries: 'Country',
+    head.append(el('span', null, { pages: 'Page', entry_pages: 'Entry page', exit_pages: 'Exit page', countries: 'Country', regions: 'Region', cities: 'City',
       channels: 'Channel', sources: 'Source', campaigns: 'Campaign', devices: 'Device', browsers: 'Browser', os: 'OS', goals: 'Goal' }[key]), hc);
     list.appendChild(head);
 
@@ -337,6 +399,7 @@
       const fill = el('span', 'fill'); fill.style.width = (r.visitors / max) * 100 + '%';
       const name = el('span', 'name');
       if (key === 'countries') name.appendChild(el('span', 'flag', flag(r.label)));
+      if (r.country) { const f = el('span', 'flag', flag(r.country)); f.title = countryName(r.country); name.appendChild(f); }
       name.appendChild(el('span', null, label));
       const cols = el('span', 'cols');
       cols.appendChild(el('span', null, fmtNum(r.visitors)));

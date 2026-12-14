@@ -39,7 +39,7 @@ Custom event (goal) bhejne ke liye: `analytics('Signup')`
 - 6 metrics: unique visitors, total visits, pageviews, views per visit, bounce rate, visit duration. Har metric ke neeche pichle period se % badlav. Metric par click karo to chart wahi dikhata hai, saath mein pichle period ki dashed line.
 - Date range: Today, Yesterday, 7/30 din, This month, Last month, 12 mahine, ya custom dates. ‹ › se aage-peeche.
 - Filters: kisi bhi list ki row par click karo (page, source, country…), poora dashboard usi hisaab se badal jaata hai. Filter poori visit par lagta hai.
-- Channels (Organic Search, Social, Email, AI Assistants…), sources, UTM campaigns, top/entry/exit pages, countries, devices, browsers, OS, goals (conversion rate ke saath).
+- Channels (Organic Search, Social, Email, AI Assistants…), sources, UTM campaigns, top/entry/exit pages, world map, countries, regions, cities, devices, browsers, OS, goals (conversion rate ke saath).
 - Visit ka source uske pehle page se tay hota hai.
 - URL mein site, dates aur filters rehte hain, to link share karke wahi view khulta hai (login zaroori hai).
 
@@ -54,7 +54,8 @@ Custom event (goal) bhejne ke liye: `analytics('Signup')`
 
 - `visitor_id = sha256(daily_salt + domain + IP + UserAgent)`. Salt har din badalta hai aur purana salt delete ho jata hai.
 - 30 minute tak koi activity na ho to session khatam maana jata hai. Isi se bounce rate aur visit duration nikalte hain.
-- Country: Cloudflare ke peeche ho to `CF-IPCountry` header se, warna free **DB-IP Country Lite** database se ([CC BY 4.0](https://db-ip.com)). Ye database server apne aap download karta hai aur har mahine update karta hai. Band karne ke liye `GEOIP=0` set kijiye.
+- Country, region aur city: free **DB-IP City Lite** database se ([CC BY 4.0](https://db-ip.com)). Server ise apne aap download karta hai (~60 MB download, disk par ~125 MB, RAM ~200 MB) aur har mahine update karta hai. Kam RAM wale server par `GEOIP_EDITION=country` se sirf country wala chhota database use hota hai. Band karne ke liye `GEOIP=0`.
+- World map: [Natural Earth](https://www.naturalearthdata.com) (public domain) ke 1:110m countries, Equal Earth projection mein. Dobara banane ke liye `tools/build-world.js` dekhiye.
 - Script `/js/s.js` par aur events `/e` par jaate hain. Ye naam ad blockers ki lists mein nahi hote. Purane `/script.js` aur `/api/event` bhi chalte rehte hain.
 - Bots (User-Agent dekh kar) gine nahi jaate.
 
