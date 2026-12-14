@@ -72,31 +72,74 @@
     box.appendChild(s);
   }
 
+  // fetch() wrapper: JSON in/out, sends the user to /login when the session has expired.
+  function api(path, opts) {
+    opts = opts || {};
+    if (opts.body) opts.headers = { 'Content-Type': 'application/json' };
+    return fetch(path, opts).then(function (r) {
+      if (r.status === 401) { location.href = '/login'; throw new Error('Not logged in'); }
+      return r.json().then(function (d) {
+        if (!r.ok) throw new Error(d.error || 'Something went wrong');
+        return d;
+      });
+    });
+  }
+
+  function showAddSite(show, required) {
+    $('add-site').classList.toggle('hidden', !show);
+    $('add-site-cancel').classList.toggle('hidden', !!required);
+    $('add-site-error').textContent = '';
+    if (show) $('new-domain').focus();
+  }
+
   function load() {
     var site = siteSel.value; if (!site) return;
     $('snippet').textContent = '<script defer data-domain="' + site + '" src="' + location.origin + '/js/s.js"></script>';
-    fetch('/api/stats?site=' + encodeURIComponent(site) + '&period=' + periodSel.value)
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        $('k-visitors').textContent = fmtNum(d.visitors);
-        $('k-pageviews').textContent = fmtNum(d.pageviews);
-        $('k-bounce').textContent = d.bounce_rate + '%';
-        $('k-duration').textContent = fmtDur(d.visit_duration);
-        $('realtime').textContent = d.realtime;
-        chart(d.series);
-        ['sources', 'pages', 'countries', 'devices', 'browsers', 'os', 'goals'].forEach(function (k) { list(k, d[k]); });
-      });
+    api('/api/stats?site=' + encodeURIComponent(site) + '&period=' + periodSel.value).then(function (d) {
+      $('k-visitors').textContent = fmtNum(d.visitors);
+      $('k-pageviews').textContent = fmtNum(d.pageviews);
+      $('k-bounce').textContent = d.bounce_rate + '%';
+      $('k-duration').textContent = fmtDur(d.visit_duration);
+      $('realtime').textContent = d.realtime;
+      $('site-status').textContent = d.pageviews ? '' : 'Waiting for the first pageview. Add the snippet, then open your site.';
+      chart(d.series);
+      ['sources', 'pages', 'countries', 'devices', 'browsers', 'os', 'goals'].forEach(function (k) { list(k, d[k]); });
+    });
   }
 
-  fetch('/api/sites').then(function (r) { return r.json(); }).then(function (sites) {
-    if (!sites.length) {
-      $('snippet').textContent = '<script defer data-domain="yourdomain.com" src="' + location.origin + '/js/s.js"></script>';
-      var o = document.createElement('option'); o.value = ''; o.textContent = 'No sites yet'; siteSel.appendChild(o); return;
-    }
-    sites.forEach(function (s) { var o = document.createElement('option'); o.value = o.textContent = s; siteSel.appendChild(o); });
-    load();
-  });
-  siteSel.addEventListener('change', load);
+  function loadSites(select) {
+    return api('/api/sites').then(function (sites) {
+      siteSel.textContent = '';
+      var none = !sites.length;
+      ['stats', 'live-box', 'site', 'period', 'add-site-btn'].forEach(function (id) { $(id).classList.toggle('hidden', none); });
+      if (none) { showAddSite(true, true); return; }
+      showAddSite(false);
+      sites.forEach(function (s) { var o = document.createElement('option'); o.value = o.textContent = s; siteSel.appendChild(o); });
+      var saved = select || localStorage.getItem('site');
+      if (saved && sites.indexOf(saved) !== -1) siteSel.value = saved;
+      load();
+    });
+  }
+
+  api('/api/me').then(function (me) { $('me').textContent = me.email; loadSites(); });
+
+  siteSel.addEventListener('change', function () { localStorage.setItem('site', siteSel.value); load(); });
   periodSel.addEventListener('change', load);
-  setInterval(load, 30000);
+  $('add-site-btn').addEventListener('click', function () { showAddSite(true); });
+  $('add-site-cancel').addEventListener('click', function () { showAddSite(false); });
+  $('add-site-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    api('/api/sites', { method: 'POST', body: JSON.stringify({ domain: $('new-domain').value }) })
+      .then(function (d) { $('new-domain').value = ''; localStorage.setItem('site', d.domain); return loadSites(d.domain); })
+      .catch(function (err) { $('add-site-error').textContent = err.message; });
+  });
+  $('delete-site').addEventListener('click', function () {
+    var site = siteSel.value;
+    if (!site || !confirm('Remove ' + site + ' and delete all its data? This cannot be undone.')) return;
+    api('/api/sites?domain=' + encodeURIComponent(site), { method: 'DELETE' }).then(function () { loadSites(); });
+  });
+  $('logout').addEventListener('click', function () {
+    api('/api/logout', { method: 'POST' }).then(function () { location.href = '/login'; });
+  });
+  setInterval(function () { if (!document.hidden) load(); }, 30000);
 })();

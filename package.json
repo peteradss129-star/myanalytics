@@ -5,5 +5,8 @@
   "description": "Minimal privacy-friendly web analytics (Plausible-style)",
   "main": "server.js",
   "engines": { "node": ">=22.5" },
-  "scripts": { "start": "node --disable-warning=ExperimentalWarning server.js" }
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  }
 }

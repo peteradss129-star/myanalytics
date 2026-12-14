@@ -9,10 +9,13 @@ const geoip = require('./geoip');
 
 const PORT = Number(process.env.PORT || 8000);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'analytics.db');
-// Comma-separated list of domains allowed to send events. Empty = accept any.
+// Legacy: domains from the single-user version. They are registered on startup as
+// unclaimed sites and handed to ADMIN_EMAIL's account when that user signs up or logs in.
 const SITES = (process.env.SITES || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-// If set, the dashboard and stats API require HTTP Basic auth (any username).
-const DASHBOARD_PASSWORD = process.env.DASHBOARD_PASSWORD || '';
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+// SIGNUPS=closed stops new accounts (existing users can still log in).
+const SIGNUPS_OPEN = process.env.SIGNUPS !== 'closed';
+const LOGIN_TTL_MS = 30 * 864e5;
 // Set to 1 when running behind a reverse proxy (nginx, Cloudflare) so the real IP is used.
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
@@ -21,6 +24,7 @@ const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 const db = new DatabaseSync(DB_PATH);
 db.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
     ts INTEGER NOT NULL,          -- unix ms
@@ -37,7 +41,33 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_events_domain_ts ON events(domain, ts);
   CREATE TABLE IF NOT EXISTS salts (day TEXT PRIMARY KEY, salt TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    pass TEXT NOT NULL,           -- scrypt: salt_hex:hash_hex
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS logins (
+    token TEXT PRIMARY KEY,       -- sha256 of the cookie value
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sites (
+    domain TEXT PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,  -- NULL = unclaimed (legacy)
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_sites_user ON sites(user_id);
 `);
+
+// Register domains from the single-user version so their tracking keeps working.
+{
+  const now = Date.now();
+  const add = db.prepare('INSERT OR IGNORE INTO sites(domain, user_id, created_at) VALUES (?, NULL, ?)');
+  const legacy = new Set(SITES);
+  for (const r of db.prepare('SELECT DISTINCT domain FROM events').all()) legacy.add(r.domain);
+  for (const d of legacy) add.run(d, now);
+}
 
 // ---------- Daily salt (rotates every UTC day; old salts deleted) ----------
 let saltCache = { day: '', salt: '' };
@@ -135,6 +165,153 @@ function readBody(req, limit = 4096) {
   });
 }
 
+// ---------- Accounts ----------
+const siteExists = db.prepare('SELECT 1 AS ok FROM sites WHERE domain = ?');
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
+const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  return new Promise((resolve, reject) => crypto.scrypt(pw, salt, 64, (err, key) =>
+    err ? reject(err) : resolve(salt.toString('hex') + ':' + key.toString('hex'))));
+}
+const DUMMY_HASH = '00'.repeat(16) + ':' + '00'.repeat(64);
+function verifyPassword(pw, stored) {
+  const [salt, hash] = String(stored).split(':');
+  return new Promise(resolve => crypto.scrypt(pw, Buffer.from(salt, 'hex'), 64, (err, key) =>
+    resolve(!err && crypto.timingSafeEqual(key, Buffer.from(hash, 'hex')))));
+}
+
+const sha256 = v => crypto.createHash('sha256').update(v).digest('hex');
+
+function cookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+function isHttps(req) {
+  return req.socket.encrypted || (TRUST_PROXY && req.headers['x-forwarded-proto'] === 'https');
+}
+
+function startLogin(req, res, userId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.prepare('INSERT INTO logins(token, user_id, expires) VALUES (?, ?, ?)')
+    .run(sha256(token), userId, Date.now() + LOGIN_TTL_MS);
+  res.setHeader('Set-Cookie', `sid=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${LOGIN_TTL_MS / 1000}` +
+    (isHttps(req) ? '; Secure' : ''));
+}
+
+function currentUser(req) {
+  const token = cookies(req).sid;
+  if (!token) return null;
+  return db.prepare(`SELECT u.id, u.email FROM logins l JOIN users u ON u.id = l.user_id
+    WHERE l.token = ? AND l.expires > ?`).get(sha256(token), Date.now()) || null;
+}
+
+function claimLegacySites(user) {
+  if (ADMIN_EMAIL && user.email === ADMIN_EMAIL) {
+    db.prepare('UPDATE sites SET user_id = ? WHERE user_id IS NULL').run(user.id);
+  }
+}
+
+// Simple in-memory limit on login/signup attempts per IP.
+const attempts = new Map();
+function tooManyAttempts(ip) {
+  const now = Date.now();
+  let a = attempts.get(ip);
+  if (!a || now > a.reset) { a = { n: 0, reset: now + 15 * 60_000 }; attempts.set(ip, a); }
+  return ++a.n > 20;
+}
+
+setInterval(() => {
+  const now = Date.now();
+  db.prepare('DELETE FROM logins WHERE expires <= ?').run(now);
+  for (const [k, a] of attempts) if (now > a.reset) attempts.delete(k);
+}, 60 * 60_000).unref();
+
+function normalizeDomain(input) {
+  let d = String(input || '').trim().toLowerCase();
+  d = d.replace(/^[a-z]+:\/\//, '').split(/[/?#]/)[0].replace(/:\d+$/, '').replace(/^www\./, '').replace(/\.$/, '');
+  return DOMAIN_RE.test(d) ? d : null;
+}
+
+async function readJson(req) {
+  try { return JSON.parse(await readBody(req)) || {}; } catch { return null; }
+}
+
+async function handleSignup(req, res) {
+  if (tooManyAttempts(clientIp(req))) return json(res, 429, { error: 'Too many attempts. Try again in 15 minutes.' });
+  if (!SIGNUPS_OPEN) return json(res, 403, { error: 'Sign-ups are closed.' });
+  const body = await readJson(req);
+  if (!body) return json(res, 400, { error: 'Bad request' });
+  const email = String(body.email || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  if (email.length > 254 || !EMAIL_RE.test(email)) return json(res, 400, { error: 'Enter a valid email address.' });
+  if (password.length < 8 || password.length > 200) return json(res, 400, { error: 'Password must be at least 8 characters.' });
+  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
+    return json(res, 409, { error: 'An account with this email already exists. Log in instead.' });
+  }
+  const r = db.prepare('INSERT INTO users(email, pass, created_at) VALUES (?, ?, ?)')
+    .run(email, await hashPassword(password), Date.now());
+  const user = { id: Number(r.lastInsertRowid), email };
+  claimLegacySites(user);
+  startLogin(req, res, user.id);
+  json(res, 201, { email });
+}
+
+async function handleLogin(req, res) {
+  if (tooManyAttempts(clientIp(req))) return json(res, 429, { error: 'Too many attempts. Try again in 15 minutes.' });
+  const body = await readJson(req);
+  if (!body) return json(res, 400, { error: 'Bad request' });
+  const email = String(body.email || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  const user = db.prepare('SELECT id, email, pass FROM users WHERE email = ?').get(email);
+  const ok = await verifyPassword(password, user ? user.pass : DUMMY_HASH);
+  if (!user || !ok) return json(res, 401, { error: 'Wrong email or password.' });
+  claimLegacySites(user);
+  startLogin(req, res, user.id);
+  json(res, 200, { email: user.email });
+}
+
+function handleLogout(req, res) {
+  const token = cookies(req).sid;
+  if (token) db.prepare('DELETE FROM logins WHERE token = ?').run(sha256(token));
+  res.setHeader('Set-Cookie', 'sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  json(res, 200, { ok: true });
+}
+
+function userSites(user) {
+  return db.prepare('SELECT domain FROM sites WHERE user_id = ? ORDER BY domain').all(user.id).map(r => r.domain);
+}
+function ownsSite(user, domain) {
+  return !!db.prepare('SELECT 1 FROM sites WHERE domain = ? AND user_id = ?').get(domain, user.id);
+}
+
+async function handleAddSite(req, res, user) {
+  const body = await readJson(req);
+  if (!body) return json(res, 400, { error: 'Bad request' });
+  const domain = normalizeDomain(body.domain);
+  if (!domain) return json(res, 400, { error: 'Enter a domain like example.com' });
+  if (siteExists.get(domain)) return json(res, 409, { error: 'This site is already registered.' });
+  db.prepare('INSERT INTO sites(domain, user_id, created_at) VALUES (?, ?, ?)').run(domain, user.id, Date.now());
+  json(res, 201, { domain });
+}
+
+function handleDeleteSite(res, user, domain) {
+  if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM events WHERE domain = ?').run(domain);
+    db.prepare('DELETE FROM sites WHERE domain = ?').run(domain);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  json(res, 200, { ok: true });
+}
+
 // ---------- Ingest ----------
 const insertEvent = db.prepare(`INSERT INTO events
   (ts, domain, name, pathname, visitor_id, session_id, source, country, browser, os, device)
@@ -148,7 +325,7 @@ async function handleEvent(req, res) {
 
   const domain = String(body.d || '').toLowerCase().replace(/^www\./, '').slice(0, 253);
   if (!/^[a-z0-9.-]+(:\d+)?$/.test(domain)) return send(res, 400, 'bad domain');
-  if (SITES.length && !SITES.includes(domain)) return send(res, 403, 'unknown site');
+  if (!siteExists.get(domain)) return send(res, 403, 'unknown site');
 
   let url;
   try { url = new URL(String(body.u || '')); } catch { return send(res, 400, 'bad url'); }
@@ -240,13 +417,19 @@ function send(res, code, body, type = 'text/plain; charset=utf-8', extra = {}) {
   res.end(body);
 }
 
-function authorized(req) {
-  if (!DASHBOARD_PASSWORD) return true;
-  const h = String(req.headers.authorization || '');
-  if (!h.startsWith('Basic ')) return false;
-  const pass = Buffer.from(h.slice(6), 'base64').toString().split(':').slice(1).join(':');
-  const a = Buffer.from(pass), b = Buffer.from(DASHBOARD_PASSWORD);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+function json(res, code, obj, extra = {}) {
+  send(res, code, JSON.stringify(obj), 'application/json; charset=utf-8', { ...SECURITY_HEADERS, 'Cache-Control': 'no-store', ...extra });
+}
+
+function redirect(res, to) {
+  res.writeHead(302, { Location: to }); res.end();
+}
+
+// Browsers always send Origin on fetch POST/DELETE; reject requests coming from another site.
+function sameOrigin(req) {
+  const o = req.headers.origin;
+  if (!o) return true;
+  try { return new URL(o).host === req.headers.host; } catch { return false; }
 }
 
 const SECURITY_HEADERS = {
@@ -260,44 +443,64 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
-const trackerJs = fs.readFileSync(path.join(__dirname, 'public', 'script.js'));
-const dashboardHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
-const dashboardJs = fs.readFileSync(path.join(__dirname, 'public', 'dashboard.js'));
+const pub = f => fs.readFileSync(path.join(__dirname, 'public', f));
+const trackerJs = pub('script.js');
+const dashboardHtml = pub('index.html');
+const authHtml = pub('auth.html');
+const ASSETS = {
+  '/dashboard.js': [pub('dashboard.js'), 'application/javascript; charset=utf-8'],
+  '/auth.js': [pub('auth.js'), 'application/javascript; charset=utf-8'],
+  '/app.css': [pub('app.css'), 'text/css; charset=utf-8'],
+};
+const HTML = 'text/html; charset=utf-8';
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  const p = url.pathname;
   try {
     // '/e' and '/js/s.js' are neutral names that ad-block lists don't match; old paths still work.
-    if (url.pathname === '/e' || url.pathname === '/api/event') {
+    if (p === '/e' || p === '/api/event') {
       if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', CORS);
       if (req.method !== 'POST') return send(res, 405, 'method not allowed');
       Object.entries(CORS).forEach(([k, v]) => res.setHeader(k, v));
       return await handleEvent(req, res);
     }
-    if (url.pathname === '/js/s.js' || url.pathname === '/script.js') {
+    if (p === '/js/s.js' || p === '/script.js') {
       return send(res, 200, trackerJs, 'application/javascript; charset=utf-8',
         { 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' });
     }
+    if (ASSETS[p]) return send(res, 200, ASSETS[p][0], ASSETS[p][1], SECURITY_HEADERS);
 
-    // Everything below is the private dashboard.
-    if (!authorized(req)) {
-      return send(res, 401, 'auth required', 'text/plain', { 'WWW-Authenticate': 'Basic realm="analytics"' });
+    const user = currentUser(req);
+
+    if (p === '/login' || p === '/signup') {
+      if (user) return redirect(res, '/');
+      return send(res, 200, authHtml, HTML, SECURITY_HEADERS);
     }
-    if (url.pathname === '/' || url.pathname === '/index.html') {
-      return send(res, 200, dashboardHtml, 'text/html; charset=utf-8', SECURITY_HEADERS);
+    if (p === '/' || p === '/index.html') {
+      if (!user) return redirect(res, '/login');
+      return send(res, 200, dashboardHtml, HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
     }
-    if (url.pathname === '/dashboard.js') {
-      return send(res, 200, dashboardJs, 'application/javascript; charset=utf-8', SECURITY_HEADERS);
-    }
-    if (url.pathname === '/api/sites') {
-      const rows = db.prepare('SELECT DISTINCT domain FROM events ORDER BY domain').all();
-      const list = [...new Set([...SITES, ...rows.map(r => r.domain)])];
-      return send(res, 200, JSON.stringify(list), 'application/json', SECURITY_HEADERS);
-    }
-    if (url.pathname === '/api/stats') {
-      const domain = String(url.searchParams.get('site') || '').toLowerCase();
-      const period = String(url.searchParams.get('period') || '7d');
-      return send(res, 200, JSON.stringify(stats(domain, period)), 'application/json', SECURITY_HEADERS);
+
+    if (p.startsWith('/api/')) {
+      if (req.method !== 'GET' && !sameOrigin(req)) return json(res, 403, { error: 'Bad origin' });
+      if (p === '/api/signup' && req.method === 'POST') return await handleSignup(req, res);
+      if (p === '/api/login' && req.method === 'POST') return await handleLogin(req, res);
+      if (p === '/api/logout' && req.method === 'POST') return handleLogout(req, res);
+
+      if (!user) return json(res, 401, { error: 'Not logged in' });
+      if (p === '/api/me') return json(res, 200, { email: user.email });
+      if (p === '/api/sites') {
+        if (req.method === 'GET') return json(res, 200, userSites(user));
+        if (req.method === 'POST') return await handleAddSite(req, res, user);
+        if (req.method === 'DELETE') return handleDeleteSite(res, user, String(url.searchParams.get('domain') || '').toLowerCase());
+      }
+      if (p === '/api/stats' && req.method === 'GET') {
+        const domain = String(url.searchParams.get('site') || '').toLowerCase();
+        if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+        return json(res, 200, stats(domain, String(url.searchParams.get('period') || '7d')));
+      }
+      return json(res, 404, { error: 'Not found' });
     }
     send(res, 404, 'not found');
   } catch (err) {
@@ -310,7 +513,7 @@ if (require.main === module) {
   geoip.init(path.dirname(DB_PATH));
   server.listen(PORT, () => {
     console.log(`Analytics running on http://localhost:${PORT}`);
-    if (!DASHBOARD_PASSWORD) console.log('WARNING: DASHBOARD_PASSWORD not set — dashboard is public.');
+    if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, parseUA, sourceFrom };
+module.exports = { server, db, parseUA, sourceFrom, normalizeDomain };

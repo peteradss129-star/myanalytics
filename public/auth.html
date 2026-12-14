@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analytics</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="wrap">
+  <form class="card auth" id="auth-form">
+    <h1 id="title">Log in</h1>
+    <div class="muted" id="subtitle">Welcome back.</div>
+    <label for="email">Email</label>
+    <input type="email" id="email" autocomplete="email" required>
+    <label for="password">Password</label>
+    <input type="password" id="password" minlength="8" autocomplete="current-password" required>
+    <p class="error" id="error" role="alert"></p>
+    <button class="primary" type="submit" id="submit">Log in</button>
+    <div class="switch muted" id="switch"></div>
+  </form>
+</div>
+<script src="/auth.js"></script>
+</body>
+</html>

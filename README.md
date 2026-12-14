@@ -7,10 +7,12 @@ Plausible jaisa chhota, privacy-friendly web analytics. Isme koi cookie nahi lag
 Node.js 22.5 ya usse naya version chahiye.
 
 ```bash
-DASHBOARD_PASSWORD=apna-password SITES=example.com npm start
+npm start
 ```
 
-Phir browser mein `http://localhost:8000` kholiye.
+Phir browser mein `http://localhost:8000/signup` kholiye, account banaiye aur **+ Add site** se apni website jodiye. Har user ko sirf apni sites dikhti hain.
+
+Tests: `npm test`
 
 ## Website par lagana
 
@@ -26,9 +28,17 @@ Custom event (goal) bhejne ke liye: `analytics('Signup')`
 |---|---|
 | `PORT` | Server ka port (default 8000) |
 | `DB_PATH` | SQLite file ka path (default `./analytics.db`) |
-| `SITES` | Kin domains ke events lene hain, comma se alag. Khaali chhoda to har domain ke events le lega |
-| `DASHBOARD_PASSWORD` | Dashboard ka password (Basic auth). Production mein zaroor set kijiye |
+| `ADMIN_EMAIL` | Is email wale account ko purani (bina owner wali) sites aur unka data mil jata hai |
+| `SIGNUPS` | `closed` karne par naye account nahi bante (default: open) |
+| `SITES` | Purane single-user version ke liye. Ye domains bina owner ke register ho jaate hain aur `ADMIN_EMAIL` ko mil jaate hain |
 | `TRUST_PROXY=1` | Server nginx ya Cloudflare ke peeche chal raha ho to ise set kijiye, taaki asli IP mile |
+
+## Accounts
+
+- Har customer `/signup` par apna account banata hai (email + password) aur dashboard se apni sites jodta/hatata hai.
+- Event sirf unhi domains ke liye jaate hain jo kisi account mein add hain. Baaki domains ko `403` milta hai.
+- Password scrypt se hash hote hain. Login cookie `HttpOnly` + `SameSite=Lax` hai aur 30 din chalti hai.
+- Login/signup par ek IP se 15 minute mein 20 se zyada koshish block ho jaati hai.
 
 ## Kaise kaam karta hai
 
@@ -50,11 +60,11 @@ Custom event (goal) bhejne ke liye: `analytics('Signup')`
 git clone https://github.com/peteradss129-star/myanalytics
 cd myanalytics
 cp .env.example .env
-nano .env          # DOMAIN, DASHBOARD_PASSWORD, SITES bhariye
+nano .env          # DOMAIN aur ADMIN_EMAIL bhariye
 docker compose up -d --build
 ```
 
-Caddy apne aap HTTPS certificate le leta hai. Ab `https://analytics.yourdomain.com` khol kar dekhiye.
+Caddy apne aap HTTPS certificate le leta hai. Ab `https://analytics.yourdomain.com/signup` kholiye aur `ADMIN_EMAIL` wale email se account banaiye.
 
 **4. Website par script lagaiye:**
 
