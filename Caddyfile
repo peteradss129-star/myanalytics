@@ -1,4 +1,6 @@
-{$DOMAIN} {
+# DOMAIN is the main address. EXTRA_DOMAINS (optional, space separated) keeps old addresses
+# working too, e.g. while websites still load the tracker from a previous domain.
+{$DOMAIN} {$EXTRA_DOMAINS} {
 	encode gzip
 	reverse_proxy analytics:8000
 }
