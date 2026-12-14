@@ -15,7 +15,7 @@ Phir browser mein `http://localhost:8000` kholiye.
 ## Website par lagana
 
 ```html
-<script defer data-domain="example.com" src="https://analytics.aapki-site.com/script.js"></script>
+<script defer data-domain="example.com" src="https://analytics.aapki-site.com/js/s.js"></script>
 ```
 
 Custom event (goal) bhejne ke liye: `analytics('Signup')`
@@ -34,7 +34,8 @@ Custom event (goal) bhejne ke liye: `analytics('Signup')`
 
 - `visitor_id = sha256(daily_salt + domain + IP + UserAgent)`. Salt har din badalta hai aur purana salt delete ho jata hai.
 - 30 minute tak koi activity na ho to session khatam maana jata hai. Isi se bounce rate aur visit duration nikalte hain.
-- Country `CF-IPCountry` header se aata hai, yaani Cloudflare ke peeche chalane par. Baaki jagah ke liye GeoIP database lagana padega.
+- Country: Cloudflare ke peeche ho to `CF-IPCountry` header se, warna free **DB-IP Country Lite** database se ([CC BY 4.0](https://db-ip.com)). Ye database server apne aap download karta hai aur har mahine update karta hai. Band karne ke liye `GEOIP=0` set kijiye.
+- Script `/js/s.js` par aur events `/e` par jaate hain. Ye naam ad blockers ki lists mein nahi hote. Purane `/script.js` aur `/api/event` bhi chalte rehte hain.
 - Bots (User-Agent dekh kar) gine nahi jaate.
 
 ## DigitalOcean par deploy karna
@@ -58,7 +59,7 @@ Caddy apne aap HTTPS certificate le leta hai. Ab `https://analytics.yourdomain.c
 **4. Website par script lagaiye:**
 
 ```html
-<script defer data-domain="yourdomain.com" src="https://analytics.yourdomain.com/script.js"></script>
+<script defer data-domain="yourdomain.com" src="https://analytics.yourdomain.com/js/s.js"></script>
 ```
 
 **Update karna:** `git pull && docker compose up -d --build`

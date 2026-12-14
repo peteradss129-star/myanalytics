@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var s = document.currentScript;
-  var endpoint = (s && s.getAttribute('data-api')) || new URL('/api/event', s.src).href;
+  var endpoint = (s && s.getAttribute('data-api')) || new URL('/e', s.src).href;
   var domain = (s && s.getAttribute('data-domain')) || location.hostname;
   var last;
 

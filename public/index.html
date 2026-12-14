@@ -36,6 +36,8 @@
   .setup { margin-top:16px; }
   code, pre { font:12px ui-monospace,Menlo,monospace; }
   pre { background:var(--bg); border:1px solid var(--line); padding:10px; border-radius:8px; overflow:auto; }
+  .credit { text-align:center; color:var(--muted); font-size:12px; margin-top:16px; }
+  .credit a { color:inherit; }
   @media (max-width:720px) { .kpis { grid-template-columns:1fr 1fr; } .kpi:nth-child(2){border-right:0} .grid { grid-template-columns:1fr; } }
 </style>
 </head>
@@ -77,6 +79,7 @@
     <pre id="snippet"></pre>
     <div>Custom event: <code>analytics('Signup')</code></div>
   </div>
+  <p class="credit"><a href="https://db-ip.com">IP Geolocation by DB-IP</a></p>
 </div>
 <script src="/dashboard.js"></script>
 </body>

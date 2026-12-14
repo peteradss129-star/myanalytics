@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const geoip = require('./geoip');
 
 const PORT = Number(process.env.PORT || 8000);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'analytics.db');
@@ -102,9 +103,10 @@ function clientIp(req) {
 }
 
 function countryFrom(req) {
-  // Works out of the box behind Cloudflare / Vercel. Plug in a GeoIP DB for self-hosted setups.
+  // Prefer a CDN header (Cloudflare / Vercel); otherwise look the IP up in the local GeoIP DB.
   const c = req.headers['cf-ipcountry'] || req.headers['x-vercel-ip-country'];
-  return c && /^[A-Z]{2}$/.test(String(c)) && c !== 'XX' ? String(c) : 'Unknown';
+  if (c && /^[A-Z]{2}$/.test(String(c)) && c !== 'XX') return String(c);
+  return geoip.country(clientIp(req)) || 'Unknown';
 }
 
 function sourceFrom(url, referrer, domain) {
@@ -265,13 +267,14 @@ const dashboardJs = fs.readFileSync(path.join(__dirname, 'public', 'dashboard.js
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
-    if (url.pathname === '/api/event') {
+    // '/e' and '/js/s.js' are neutral names that ad-block lists don't match; old paths still work.
+    if (url.pathname === '/e' || url.pathname === '/api/event') {
       if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', CORS);
       if (req.method !== 'POST') return send(res, 405, 'method not allowed');
       Object.entries(CORS).forEach(([k, v]) => res.setHeader(k, v));
       return await handleEvent(req, res);
     }
-    if (url.pathname === '/script.js') {
+    if (url.pathname === '/js/s.js' || url.pathname === '/script.js') {
       return send(res, 200, trackerJs, 'application/javascript; charset=utf-8',
         { 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' });
     }
@@ -304,6 +307,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
+  geoip.init(path.dirname(DB_PATH));
   server.listen(PORT, () => {
     console.log(`Analytics running on http://localhost:${PORT}`);
     if (!DASHBOARD_PASSWORD) console.log('WARNING: DASHBOARD_PASSWORD not set — dashboard is public.');

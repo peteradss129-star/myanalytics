@@ -74,7 +74,7 @@
 
   function load() {
     var site = siteSel.value; if (!site) return;
-    $('snippet').textContent = '<script defer data-domain="' + site + '" src="' + location.origin + '/script.js"></script>';
+    $('snippet').textContent = '<script defer data-domain="' + site + '" src="' + location.origin + '/js/s.js"></script>';
     fetch('/api/stats?site=' + encodeURIComponent(site) + '&period=' + periodSel.value)
       .then(function (r) { return r.json(); })
       .then(function (d) {
@@ -90,7 +90,7 @@
 
   fetch('/api/sites').then(function (r) { return r.json(); }).then(function (sites) {
     if (!sites.length) {
-      $('snippet').textContent = '<script defer data-domain="yourdomain.com" src="' + location.origin + '/script.js"></script>';
+      $('snippet').textContent = '<script defer data-domain="yourdomain.com" src="' + location.origin + '/js/s.js"></script>';
       var o = document.createElement('option'); o.value = ''; o.textContent = 'No sites yet'; siteSel.appendChild(o); return;
     }
     sites.forEach(function (s) { var o = document.createElement('option'); o.value = o.textContent = s; siteSel.appendChild(o); });
