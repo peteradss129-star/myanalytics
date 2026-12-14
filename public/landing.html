@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{APP_NAME}}: simple, cookie-free website analytics</title>
+<meta name="description" content="See where your visitors come from, what they read and what makes them buy. No cookies, no cookie banner, a script under 2 KB. Start a {{TRIAL_DAYS}}-day free trial.">
+<meta property="og:title" content="{{APP_NAME}}: simple, cookie-free website analytics">
+<meta property="og:description" content="Know your visitors. Not their secrets. Privacy-first analytics with a script under 2 KB.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{BASE_URL}}/">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/landing.css">
+</head>
+<body class="landing">
+<div class="blob blob-a" aria-hidden="true"></div>
+<div class="blob blob-b" aria-hidden="true"></div>
+
+<header class="nav">
+  <a class="brand" href="/"><img src="/logo.svg" alt="" width="30" height="30"><span>{{APP_NAME}}</span></a>
+  <nav class="nav-links" aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+    <a href="#privacy">Privacy</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <div class="nav-cta">
+    <a class="link-quiet" href="/login">Log in</a>
+    <a class="btn btn-primary" href="/signup">Start free trial</a>
+  </div>
+</header>
+
+<main>
+  <!-- Hero -->
+  <section class="hero">
+    <span class="eyebrow"><i class="dot"></i>Cookie-free web analytics</span>
+    <h1>Know your visitors.<br><em>Not their secrets.</em></h1>
+    <p class="lede">{{APP_NAME}} shows where your visitors come from, what they read and what makes them buy, without cookies, without following people around the web, and without a cookie banner.</p>
+    <div class="hero-cta">
+      <a class="btn btn-primary btn-lg" href="/signup">Start your {{TRIAL_DAYS}}-day free trial</a>
+      <a class="btn btn-ghost btn-lg" href="#features">See it in action <span aria-hidden="true">↓</span></a>
+    </div>
+    <p class="fine">No credit card needed · Set up in 2 minutes</p>
+
+    <div class="stage" aria-label="Screenshots of the {{APP_NAME}} dashboard">
+      <img class="shot shot-back only-light" src="/img/map-dark.webp" width="1226" height="728" alt="Dark mode world map of visitors by country">
+      <img class="shot shot-back only-dark" src="/img/map-light.webp" width="1226" height="728" alt="Light mode world map of visitors by country">
+      <img class="shot shot-main only-light" src="/img/overview-light.webp" width="1600" height="537" alt="Dashboard overview: unique visitors, visits, pageviews, bounce rate and visit duration with a chart">
+      <img class="shot shot-main only-dark" src="/img/overview-dark.webp" width="1600" height="537" alt="Dashboard overview in dark mode: unique visitors, visits, pageviews, bounce rate and visit duration with a chart">
+      <div class="phone"><img src="/img/mobile.webp" width="600" height="1169" alt="The dashboard on a phone"></div>
+      <span class="float float-a"><b>&lt; 2 KB</b> script</span>
+      <span class="float float-b"><b>0</b> cookies</span>
+      <span class="float float-c"><i class="live-dot"></i>Live visitors</span>
+    </div>
+  </section>
+
+  <!-- Works with -->
+  <section class="works">
+    <p>Works anywhere you can paste one line of code</p>
+    <ul>
+      <li>WordPress</li><li>Shopify</li><li>Webflow</li><li>Wix</li><li>Hostinger</li><li>Squarespace</li><li>Plain HTML</li><li>Next.js</li>
+    </ul>
+  </section>
+
+  <!-- Features -->
+  <section class="section" id="features">
+    <div class="section-head">
+      <span class="kicker">Features</span>
+      <h2>Every number that matters. <em>On one page.</em></h2>
+      <p>No maze of menus, no reports to build. Open the dashboard and the story of your website is right there.</p>
+    </div>
+
+    <div class="bento">
+      <article class="tile t-sources">
+        <div class="tile-text">
+          <h3>See where they come from</h3>
+          <p>Search, social, email, campaigns and even AI assistants like ChatGPT, sorted into clear channels automatically.</p>
+        </div>
+        <img src="/img/channels.webp" width="1226" height="734" alt="Visitors by channel: organic search, direct, social, referral, AI assistants and email" loading="lazy">
+      </article>
+
+      <article class="tile t-map">
+        <div class="tile-text">
+          <h3>A map of your audience</h3>
+          <p>Countries, regions and cities at a glance. No IP address is ever stored.</p>
+        </div>
+        <img src="/img/map-light.webp" width="1226" height="728" alt="World map coloured by number of visitors" loading="lazy">
+      </article>
+
+      <article class="tile t-funnel wide">
+        <div class="tile-text">
+          <h3>Find where you lose people</h3>
+          <p>Build a funnel from pages and goals in seconds, and see exactly which step makes visitors leave.</p>
+        </div>
+        <img src="/img/funnel.webp" width="1600" height="451" alt="A three-step funnel from home page to pricing to signup, with drop-off at each step" loading="lazy">
+      </article>
+
+      <article class="tile t-pages">
+        <div class="tile-text">
+          <h3>Pages that pull their weight</h3>
+          <p>Top pages, the pages people land on, and the ones they leave from.</p>
+        </div>
+        <img src="/img/pages.webp" width="1226" height="734" alt="Top pages by visitors" loading="lazy">
+      </article>
+
+      <article class="tile t-phone">
+        <div class="tile-text">
+          <h3>In your pocket</h3>
+          <p>The whole dashboard works beautifully on your phone, in light or dark mode.</p>
+        </div>
+        <div class="phone phone-sm"><img src="/img/mobile.webp" width="600" height="1169" alt="The dashboard on a phone" loading="lazy"></div>
+      </article>
+
+      <article class="tile t-goals wide">
+        <div class="tile-text">
+          <h3>Goals that mean money</h3>
+          <p>Track signups, purchases and button clicks with one line, add details like plan or price, and see the conversion rate of each.</p>
+          <pre class="code"><code>analytics('Signup', { plan: 'Pro' })</code></pre>
+        </div>
+        <img src="/img/goals.webp" width="1600" height="283" alt="Goals with visitors, events and conversion rate" loading="lazy">
+      </article>
+    </div>
+
+    <ul class="minis">
+      <li><b>Realtime</b><span>See who's on your site right now.</span></li>
+      <li><b>Compare periods</b><span>Every number shows its change since last time.</span></li>
+      <li><b>Filter anything</b><span>Click a source, page or country to drill in.</span></li>
+      <li><b>Any date range</b><span>Today, last 30 days, last year or your own dates.</span></li>
+      <li><b>Unlimited sites</b><span>Add every website you run to one account.</span></li>
+      <li><b>Light &amp; dark</b><span>Easy on the eyes, day or night.</span></li>
+    </ul>
+  </section>
+
+  <!-- How it works -->
+  <section class="section" id="how">
+    <div class="section-head">
+      <span class="kicker">How it works</span>
+      <h2>Up and running <em>before your coffee cools.</em></h2>
+    </div>
+    <ol class="steps">
+      <li>
+        <span class="num">1</span>
+        <h3>Add your website</h3>
+        <p>Create an account and type your domain. That's the whole form.</p>
+      </li>
+      <li>
+        <span class="num">2</span>
+        <h3>Paste one line</h3>
+        <p>Put the snippet in the &lt;head&gt; of your site.</p>
+        <pre class="code"><code>&lt;script defer data-domain="yoursite.com"
+  src="{{BASE_URL}}/js/s.js"&gt;&lt;/script&gt;</code></pre>
+      </li>
+      <li>
+        <span class="num">3</span>
+        <h3>Watch it come alive</h3>
+        <p>Visitors show up within seconds. No waiting a day for reports.</p>
+      </li>
+    </ol>
+  </section>
+
+  <!-- Privacy -->
+  <section class="privacy" id="privacy">
+    <div class="privacy-inner">
+      <div class="section-head">
+        <span class="kicker">Privacy</span>
+        <h2>Privacy isn't a setting. <em>It's the design.</em></h2>
+        <p>Most analytics tools collect everything they can. {{APP_NAME}} was built to collect as little as possible and still tell you what you need.</p>
+      </div>
+      <ul class="facts">
+        <li><b>No cookies</b><span>Nothing is stored on your visitors' devices, so there's nothing for a cookie banner to ask about.</span></li>
+        <li><b>No IP addresses saved</b><span>Visitors are counted with an anonymous code that changes every day. Nobody can be followed from one day to the next.</span></li>
+        <li><b>No tracking across sites</b><span>We never follow people around the web, build profiles or sell data. No ads, ever.</span></li>
+        <li><b>Your data, your call</b><span>Delete a site or your whole account and its data goes with it.</span></li>
+        <li><b>Featherweight</b><span>The script is under 2 KB and loads without blocking, so your pages stay fast.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Pricing -->
+  <section class="section" id="pricing">
+    <div class="price-card">
+      <div>
+        <span class="kicker">Pricing</span>
+        <h2>Try everything, <em>free for {{TRIAL_DAYS}} days.</em></h2>
+        <p>Every feature, unlimited websites, no credit card. Simple monthly plans based on your traffic are on their way.</p>
+      </div>
+      <ul class="ticks">
+        <li>All features included</li>
+        <li>Unlimited websites</li>
+        <li>Goals, funnels &amp; custom properties</li>
+        <li>Light &amp; dark mode</li>
+      </ul>
+      <a class="btn btn-primary btn-lg" href="/signup">Start free trial</a>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="section faq" id="faq">
+    <div class="section-head">
+      <span class="kicker">FAQ</span>
+      <h2>Good questions.</h2>
+    </div>
+    <details>
+      <summary>Do I still need a cookie banner?</summary>
+      <p>{{APP_NAME}} sets no cookies and stores no personal data like IP addresses, so it adds nothing to your cookie banner. Other tools on your site may still need one.</p>
+    </details>
+    <details>
+      <summary>Will it slow down my website?</summary>
+      <p>No. The script is under 2 KB and loads with <code>defer</code>, so it never blocks your page from showing.</p>
+    </details>
+    <details>
+      <summary>How do I install it?</summary>
+      <p>Add your site, copy the one-line snippet and paste it into the &lt;head&gt; of your pages. On WordPress, Shopify, Webflow or Wix, use the "custom code" or "header scripts" setting.</p>
+    </details>
+    <details>
+      <summary>Can I track button clicks, signups and sales?</summary>
+      <p>Yes. Call <code>analytics('Signup')</code> from your site and it shows up as a goal with its conversion rate. You can add details like plan or price and build funnels from them.</p>
+    </details>
+    <details>
+      <summary>What happens when my trial ends?</summary>
+      <p>You choose a plan to keep going. Paid plans are launching soon, and your sites keep tracking visitors in the meantime.</p>
+    </details>
+    <details>
+      <summary>Can I delete my data?</summary>
+      <p>Anytime. Remove a website or delete your whole account from the settings page, and the data is deleted with it.</p>
+    </details>
+  </section>
+
+  <!-- Final call -->
+  <section class="final">
+    <h2>Your visitors are already here.<br><em>Start getting to know them.</em></h2>
+    <a class="btn btn-light btn-lg" href="/signup">Start your free trial</a>
+    <p>{{TRIAL_DAYS}} days free · No credit card</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <a class="brand" href="/"><img src="/logo.svg" alt="" width="24" height="24"><span>{{APP_NAME}}</span></a>
+  <nav aria-label="Footer">
+    <a href="#features">Features</a>
+    <a href="#privacy">Privacy</a>
+    <a href="/login">Log in</a>
+    <a href="/signup">Sign up</a>
+  </nav>
+  <p class="muted">© {{YEAR}} {{APP_NAME}} · <a href="https://db-ip.com">IP Geolocation by DB-IP</a></p>
+</footer>
+</body>
+</html>

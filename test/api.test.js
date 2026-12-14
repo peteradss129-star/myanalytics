@@ -61,11 +61,17 @@ test('names sources and channels', () => {
   assert.equal(sourceFrom(new URL('https://shop.com/'), 'https://www.shop.com/a', 'shop.com'), 'Direct / None');
 });
 
-test('dashboard redirects to login when logged out', async () => {
+test('logged-out visitors get the landing page, not the dashboard', async () => {
   const r = await req('/');
-  assert.equal(r.status, 302);
-  assert.equal(r.location, '/login');
+  assert.equal(r.status, 200);
+  assert.match(r.data, /Know your visitors/);
+  assert.doesNotMatch(r.data, /\{\{[A-Z_]+\}\}/);          // every placeholder filled in
+  assert.match(r.data, /https:\/\/stats\.example\.com\/js\/s\.js/);
+  assert.doesNotMatch(r.data, /id="kpis"/);
   assert.equal((await req('/api/sites')).status, 401);
+  const img = await fetch(base + '/img/overview-light.webp');
+  assert.equal(img.headers.get('content-type'), 'image/webp');
+  assert.equal((await fetch(base + '/img/../server.js')).status, 404);
 });
 
 test('legacy site keeps receiving events before anyone claims it', async () => {
@@ -297,6 +303,8 @@ test('account: trial, name, password change, delete', async () => {
   assert.equal(dark.data.name, 'Bobby');
   assert.equal(dark.cookie, 'theme=dark');
   assert.match((await req('/', { cookie: bob })).data, /<html lang="en" data-theme="dark">/);
+  assert.match((await req('/', { cookie: bob })).data, /id="kpis"/);          // logged in: dashboard, not landing
+  assert.match((await req('/home', { cookie: bob })).data, /Know your visitors/);
   assert.match((await req('/login', { cookie: 'theme=dark' })).data, /data-theme="dark"/);
   assert.doesNotMatch((await req('/login', { cookie: 'theme=evil"><x' })).data, /data-theme/);
   assert.equal((await req('/api/me', { method: 'PATCH', cookie: bob, body: { theme: 'pink' } })).status, 400);

@@ -888,6 +888,8 @@ const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NA
 const dashboardHtml = page('index.html');
 const authHtml = page('auth.html');
 const settingsHtml = page('settings.html');
+const landingHtml = page('landing.html').replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS))
+  .replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', String(new Date().getFullYear()));
 const ASSETS = {
   '/dashboard.js': [pub('dashboard.js'), 'application/javascript; charset=utf-8'],
   '/auth.js': [pub('auth.js'), 'application/javascript; charset=utf-8'],
@@ -896,7 +898,11 @@ const ASSETS = {
   '/app.css': [pub('app.css'), 'text/css; charset=utf-8'],
   '/logo.svg': [pub('logo.svg'), 'image/svg+xml'],
   '/world.json': [pub('world.json'), 'application/json'],
+  '/landing.css': [pub('landing.css'), 'text/css; charset=utf-8'],
 };
+// Landing page screenshots (public/img), cached by browsers for a day.
+const IMAGES = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'public', 'img'))
+  .filter(f => /^[\w-]+\.webp$/.test(f)).map(f => [`/img/${f}`, pub(`img/${f}`)]));
 const HTML = 'text/html; charset=utf-8';
 
 const server = http.createServer(async (req, res) => {
@@ -915,6 +921,7 @@ const server = http.createServer(async (req, res) => {
         { 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' });
     }
     if (ASSETS[p]) return send(res, 200, ASSETS[p][0], ASSETS[p][1], SECURITY_HEADERS);
+    if (IMAGES[p]) return send(res, 200, IMAGES[p], 'image/webp', { ...SECURITY_HEADERS, 'Cache-Control': 'public, max-age=86400' });
 
     const user = currentUser(req);
 
@@ -930,8 +937,12 @@ const server = http.createServer(async (req, res) => {
       if (!user) return redirect(res, '/login');
       return send(res, 200, withTheme(settingsHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
     }
+    // Visitors who aren't logged in see the landing page; /home always shows it.
+    if (p === '/home' || ((p === '/' || p === '/index.html') && !user)) {
+      return send(res, 200, withTheme(landingHtml, themeOf(user ? user.theme : cookies(req).theme)), HTML,
+        { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
+    }
     if (p === '/' || p === '/index.html') {
-      if (!user) return redirect(res, '/login');
       return send(res, 200, withTheme(dashboardHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
     }
 

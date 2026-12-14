@@ -149,7 +149,8 @@ main.loading { opacity: .55; }
 .tooltip .line b { font-size: 14px; font-variant-numeric: tabular-nums; }
 
 /* Breakdown panels */
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+.grid > * { min-width: 0; }
 .panel { display: flex; flex-direction: column; min-height: 330px; }
 .panel { position: relative; }
 .map { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
@@ -211,7 +212,7 @@ pre { flex: 1; margin: 0; background: var(--raise); border: 1px solid var(--line
 
 @media (max-width: 900px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 720px) {
-  .grid { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
   .kpis { grid-template-columns: 1fr 1fr; }
   .toolbar .spacer { display: none; }
   #account-name { display: none; }

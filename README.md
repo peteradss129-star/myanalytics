@@ -10,6 +10,8 @@ Node.js 22.5 ya usse naya version chahiye.
 npm start
 ```
 
+`http://localhost:8000/` par logged-out visitors ko landing page (features, screenshots, FAQ) dikhta hai, aur login ke baad wahi address dashboard kholta hai. Landing page login ke baad bhi `/home` par dekh sakte hain. Screenshots `public/img/` me hain.
+
 Phir browser mein `http://localhost:8000/signup` kholiye, account banaiye aur **+ Add site** se apni website jodiye. Har user ko sirf apni sites dikhti hain.
 
 Upar right corner me trial pill ("30 trial days left") aur account menu hai. **Account settings** (`/settings`) me naam badalna, password badalna, theme (Auto / Light / Dark) chunna, plan/trial dekhna aur account delete karna hota hai. Theme account menu se bhi badal sakte hain, aur ye account me save hoti hai. `ADMIN_EMAIL` wale owner account par trial pill nahi dikhta.
