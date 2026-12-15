@@ -37,7 +37,7 @@
       $('usage').classList.toggle('full', pct >= 100);
       $('usage').classList.remove('hidden');
     }
-    $('plan-note').textContent = me.plan === 'owner' ? '' : 'Every plan has every feature and unlimited websites. Pageviews are counted across all your sites, per calendar month.';
+    $('plan-note').textContent = me.plan === 'owner' ? '' : `Every plan has every feature. Pageviews are counted across all your sites, per calendar month.${me.sites && me.sites.limit ? ` You use ${me.sites.used} of ${me.sites.limit} website${me.sites.limit === 1 ? '' : 's'}.` : ''}`;
     if (me.plan !== 'owner') { $('plan-pick').classList.remove('hidden'); renderPick(me); }
     if (me.is_admin) loadAdmin();
   }
@@ -56,11 +56,13 @@
       else if (p.key === 'growth') card.appendChild(el('span', 'opt-tag hot', 'Most popular'));
       card.appendChild(el('b', 'opt-name', p.name));
       card.appendChild(el('span', 'opt-pv', `${fmtInt(p.pageviews)} pageviews / month`));
+      card.appendChild(el('span', 'opt-pv', p.sites === 1 ? '1 website' : `Up to ${p.sites} websites`));
       const price = pick.per === 'm' ? p[pick.cur][0] : p[pick.cur][1];
       const pr = el('div', 'opt-price'); pr.appendChild(el('span', null, money(pick.cur, price))); pr.appendChild(el('small', null, pick.per === 'm' ? '/month' : '/year'));
       card.appendChild(pr);
       if (pick.per === 'y') card.appendChild(el('span', 'opt-eq', `${money(pick.cur, Math.round(p[pick.cur][1] / 12))} a month`));
       if (used > p.pageviews) card.appendChild(el('span', 'opt-small', 'Smaller than your traffic this month'));
+      else if (me.sites && me.sites.used > p.sites) card.appendChild(el('span', 'opt-small', `You have ${me.sites.used} websites`));
       const period = pick.per === 'y' ? 'yearly' : 'monthly';
       const a = el('a', 'btn-like' + (p.key === 'growth' || current ? ' primary' : ''), current ? `Renew ${p.name}` : `Choose ${p.name}`);
       if (support) {

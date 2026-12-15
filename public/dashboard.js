@@ -1310,6 +1310,7 @@
       renderSpeed(d);
       renderFrustration(d);
       renderSetupBanner(d);
+      if (!SHARE && lastMe) renderPlanBanner(lastMe, d.site_paused);
       if (state.tv && !document.body.classList.contains('tv')) setTv(true);
       pollLive();
       $('site-status').textContent = d.pageviews || Object.keys(state.filters).length ? ''
@@ -1338,8 +1339,15 @@
     $('locked-cta').classList.toggle('hidden', !!SHARE);
   }
   // Pageviews used this month: amber from 80 %, red when tracking has stopped.
-  function renderPlanBanner(me) {
+  let lastMe = null;
+  function renderPlanBanner(me, paused) {
+    lastMe = me;
     const u = me.usage, b = $('plan-banner');
+    if (paused) {
+      b.classList.add('full');
+      $('plan-banner-text').textContent = `Tracking paused for ${state.site}: your ${paused.plan} covers ${paused.limit === 1 ? '1 website' : `${paused.limit} websites`}, and this one is extra. Its old stats stay here.`;
+      b.classList.remove('hidden'); return;
+    }
     if (!u || !me.active || u.pageviews < u.limit * 0.8) { b.classList.add('hidden'); return; }
     const full = u.pageviews >= u.limit;
     const day = new Date(u.resets_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });

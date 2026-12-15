@@ -628,6 +628,7 @@ function accountInfo(user) {
     trial_ends: pl.plan === 'owner' ? null : trialEnds,
     trial_days_left: pl.plan === 'owner' ? null : Math.max(0, Math.ceil((trialEnds - Date.now()) / DAY)),
     usage: pl.limit ? { pageviews: used, limit: pl.limit, resets_at: nextMonthStart() } : null,
+    sites: { used: userSites(user).length, limit: pl.sites ?? null },
     plans: PLAN_LIST, is_admin: pl.plan === 'owner',
     links: LINKS,
   };
@@ -707,6 +708,10 @@ async function handleAddSite(req, res, user) {
   const domain = normalizeDomain(body.domain);
   if (!domain) return json(res, 400, { error: 'Enter a domain like example.com' });
   if (siteExists.get(domain)) return json(res, 409, { error: 'This site is already registered.' });
+  const pl = planOf(user);
+  if (pl.sites != null && userSites(user).length >= pl.sites) {
+    return json(res, 403, { error: `Your ${pl.plan === 'trial' ? 'free trial' : `${pl.name} plan`} allows ${pl.sites === 1 ? '1 website' : `up to ${pl.sites} websites`}. Choose a bigger plan in Settings to add more.`, site_limit: pl.sites });
+  }
   db.prepare('INSERT INTO sites(domain, user_id, created_at) VALUES (?, ?, ?)').run(domain, user.id, Date.now());
   json(res, 201, { domain });
 }
@@ -729,12 +734,14 @@ function handleDeleteSite(res, user, domain) {
 // ---------- Plans and limits ----------
 // Pageviews a month across all of an account's sites. Prices: [monthly, yearly]; yearly = 10 months.
 const PLANS = {
-  starter: { name: 'Starter', pageviews: 10_000, inr: [299, 2990], usd: [6, 60] },
-  growth: { name: 'Growth', pageviews: 100_000, inr: [799, 7990], usd: [15, 150] },
-  business: { name: 'Business', pageviews: 1_000_000, inr: [2499, 24990], usd: [49, 490] },
+  starter: { name: 'Starter', pageviews: 10_000, sites: 1, inr: [299, 2990], usd: [6, 60] },
+  growth: { name: 'Growth', pageviews: 100_000, sites: 3, inr: [799, 7990], usd: [15, 150] },
+  business: { name: 'Business', pageviews: 1_000_000, sites: 10, inr: [2499, 24990], usd: [49, 490] },
 };
 const PLAN_LIST = Object.entries(PLANS).map(([key, p]) => ({ key, ...p }));
 const TRIAL_PAGEVIEWS = Math.max(1000, Number(process.env.TRIAL_PAGEVIEWS || 100_000));
+const TRIAL_SITES = Math.max(1, Math.floor(Number(process.env.TRIAL_SITES || 3)));
+const sitesText = n => n === 1 ? '1 website' : `Up to ${n} websites`;
 const monthStart = (now = Date.now()) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
 const nextMonthStart = (now = Date.now()) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
 const monthKey = (now = Date.now()) => new Date(now).toISOString().slice(0, 7);
@@ -742,12 +749,12 @@ const isOwner = user => !!ADMIN_EMAIL && user.email === ADMIN_EMAIL;
 
 // { plan, name, active, limit, until, period, reason }. Not active = dashboard locked, nothing tracked.
 function planOf(user, now = Date.now()) {
-  if (isOwner(user)) return { plan: 'owner', name: 'Owner', active: true, limit: null };
+  if (isOwner(user)) return { plan: 'owner', name: 'Owner', active: true, limit: null, sites: null };
   if (user.plan && PLANS[user.plan] && user.plan_until > now) {
-    return { plan: user.plan, name: PLANS[user.plan].name, active: true, limit: PLANS[user.plan].pageviews, until: user.plan_until, period: user.plan_period };
+    return { plan: user.plan, name: PLANS[user.plan].name, active: true, limit: PLANS[user.plan].pageviews, sites: PLANS[user.plan].sites, until: user.plan_until, period: user.plan_period };
   }
   const trialEnds = user.created_at + TRIAL_DAYS * DAY;
-  if (!user.plan && now < trialEnds) return { plan: 'trial', name: 'Free trial', active: true, limit: TRIAL_PAGEVIEWS, until: trialEnds };
+  if (!user.plan && now < trialEnds) return { plan: 'trial', name: 'Free trial', active: true, limit: TRIAL_PAGEVIEWS, sites: TRIAL_SITES, until: trialEnds };
   if (user.plan) return { plan: 'expired', name: `${(PLANS[user.plan] || {}).name || 'Plan'} (expired)`, active: false, limit: null, until: user.plan_until, reason: 'expired' };
   return { plan: 'trial_ended', name: 'Trial ended', active: false, limit: null, until: trialEnds, reason: 'trial_ended' };
 }
@@ -769,16 +776,26 @@ function monthUsage(userId, now = Date.now()) {
 // Can this site record anything right now? Owner lookups are cached for a minute.
 const gateCache = new Map();    // domain -> { user, at }
 const siteOwnerQ = db.prepare('SELECT u.* FROM sites s JOIN users u ON u.id = s.user_id WHERE s.domain = ?');
-function siteOwner(domain, now = Date.now()) {
+// A site's place among its owner's sites, oldest first (1 = first added).
+const siteRankQ = db.prepare(`SELECT COUNT(*) AS n FROM sites a, sites b WHERE b.domain = ? AND a.user_id = b.user_id
+  AND (a.created_at < b.created_at OR (a.created_at = b.created_at AND a.domain <= b.domain))`);
+function siteGate(domain, now = Date.now()) {
   let g = gateCache.get(domain);
-  if (!g || now - g.at > 60_000) { g = { user: siteOwnerQ.get(domain) || null, at: now }; gateCache.set(domain, g); }
-  return g.user;
+  if (!g || now - g.at > 60_000) {
+    g = { user: siteOwnerQ.get(domain) || null, rank: siteRankQ.get(domain).n, at: now }; gateCache.set(domain, g);
+  }
+  return g;
+}
+const siteOwner = (domain, now = Date.now()) => siteGate(domain, now).user;
+// Sites past the plan's site count (newest first) stop recording until the plan allows them again.
+function siteOverLimit(domain, pl, now = Date.now()) {
+  return pl.sites != null && siteGate(domain, now).rank > pl.sites;
 }
 function trackingAllowed(domain, now = Date.now()) {
   const user = siteOwner(domain, now);
   if (!user) return true;                  // legacy site without an account
   const pl = planOf(user, now);
-  if (!pl.active) return false;
+  if (!pl.active || siteOverLimit(domain, pl, now)) return false;
   return pl.limit == null || monthUsage(user.id, now) < pl.limit;
 }
 // After a pageview is stored: count it, and warn the owner at 80 % and 100 % (once a month each).
@@ -1720,7 +1737,7 @@ const planCards = PLAN_LIST.map(p => {
       <p class="plan-price">${price}<small data-per="m">/month</small><small data-per="y">/year</small></p>
       <p class="plan-eq"><span data-per="m">Billed monthly. Cancel anytime.</span><span data-per="y">${monthly} a month, billed yearly</span></p>
       <ul class="plan-ticks">
-        <li>Unlimited websites</li>
+        <li>${sitesText(p.sites)}</li>
         <li>Every feature below, nothing locked</li>
         <li>Email support</li>
         <li>{{TRIAL_DAYS}}-day free trial, no card</li>
@@ -1734,7 +1751,7 @@ const planCards = PLAN_LIST.map(p => {
       <p class="plan-price">Custom</p>
       <p class="plan-eq">A price made for your traffic.</p>
       <ul class="plan-ticks">
-        <li>Unlimited websites</li>
+        <li>As many websites as you need</li>
         <li>Every feature below, nothing locked</li>
         <li>Priority support</li>
         <li>Yearly billing by invoice</li>
@@ -1745,7 +1762,7 @@ const landingHtml = page('landing.html').replace('{{FOOTER}}', footerHtml).repla
   .replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS))
   .replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', String(new Date().getFullYear()));
 // Privacy, terms, refund, delivery and contact pages (details from .env, see legal.js).
-const LEGAL = legalPages({ app: APP_NAME, base: BASE_URL, trialDays: TRIAL_DAYS, plans: PLAN_LIST, trialPageviews: TRIAL_PAGEVIEWS });
+const LEGAL = legalPages({ app: APP_NAME, base: BASE_URL, trialDays: TRIAL_DAYS, plans: PLAN_LIST, trialPageviews: TRIAL_PAGEVIEWS, trialSites: TRIAL_SITES });
 if (LEGAL.missing.length) console.warn(`[legal] Set ${LEGAL.missing.join(', ')} in .env: payment providers check the policy and contact pages.`);
 const LEGAL_TABS = [['privacy', 'Privacy'], ['terms', 'Terms'], ['refund', 'Refunds'], ['delivery', 'Delivery'], ['contact', 'Contact']];
 const legalHtml = Object.fromEntries(Object.entries(LEGAL.pages).map(([k, [title, body]]) => [`/${k}`,
@@ -1995,7 +2012,10 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/stats' && req.method === 'GET') {
         const domain = String(url.searchParams.get('site') || '').toLowerCase();
         if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
-        return json(res, 200, stats(domain, url.searchParams));
+        const pl = planOf(user);
+        const out = stats(domain, url.searchParams);
+        if (siteOverLimit(domain, pl)) out.site_paused = { limit: pl.sites, plan: pl.plan === 'trial' ? 'free trial' : `${pl.name} plan` };
+        return json(res, 200, out);
       }
       return json(res, 404, { error: 'Not found' });
     }

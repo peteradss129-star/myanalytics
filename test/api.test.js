@@ -10,6 +10,7 @@ process.env.DB_PATH = path.join(dir, 'test.db');
 process.env.SITES = 'legacy.com';
 process.env.ADMIN_EMAIL = 'owner@example.com';
 process.env.BASE_URL = 'https://stats.example.com';
+process.env.TRIAL_SITES = '1000';   // most tests add many sites on a trial account
 
 const mailer = require('../mailer');
 const { detectBot, runHealth, checkAlerts, onTelegramMessage, resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
@@ -831,8 +832,8 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
   const erinId = db.prepare("SELECT id FROM users WHERE email = 'erin@example.com'").get().id;
   let me = (await req('/api/me', { cookie: erin })).data;
   assert.equal(me.plan, 'trial'); assert.equal(me.active, true); assert.equal(me.usage.limit, 100_000);
-  assert.deepEqual(me.plans.map(p => [p.key, p.pageviews, p.inr[0], p.usd[0]]),
-    [['starter', 10_000, 299, 6], ['growth', 100_000, 799, 15], ['business', 1_000_000, 2499, 49]]);
+  assert.deepEqual(me.plans.map(p => [p.key, p.pageviews, p.sites, p.inr[0], p.usd[0]]),
+    [['starter', 10_000, 1, 299, 6], ['growth', 100_000, 3, 799, 15], ['business', 1_000_000, 10, 2499, 49]]);
   assert.equal(me.is_admin, false);
   assert.equal((await req('/api/admin/users', { cookie: erin })).status, 404);
 
@@ -892,10 +893,35 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
   await req('/api/sites?domain=erin.com', { method: 'DELETE', cookie: erin });
 });
 
+test('plans: how many websites each plan allows', async () => {
+  resetRateLimits();
+  const { db, setPlan } = require('../server');
+  const c = (await req('/api/signup', { method: 'POST', body: { email: 'hana@example.com', password: 'plan-password-1' } })).cookie;
+  const id = db.prepare("SELECT id FROM users WHERE email = 'hana@example.com'").get().id;
+  const add = d => req('/api/sites', { method: 'POST', cookie: c, body: { domain: d } });
+  // Growth: 3 websites. Business: 10.
+  setPlan(id, 'growth', 'monthly');
+  for (const d of ['h1.com', 'h2.com', 'h3.com']) { assert.equal((await add(d)).status, 201); await new Promise(r => setTimeout(r, 2)); }
+  const four = await add('h4.com');
+  assert.equal(four.status, 403); assert.match(four.data.error, /Growth plan allows up to 3 websites/);
+  assert.deepEqual((await req('/api/me', { cookie: c })).data.sites, { used: 3, limit: 3 });
+  setPlan(id, 'business', 'monthly');
+  assert.equal((await add('h4.com')).status, 201);
+  // Down to Starter: only the first site still records; the others are paused, old stats kept.
+  setPlan(id, 'starter', 'monthly'); resetRateLimits();
+  assert.match((await add('h5.com')).data.error, /Starter plan allows 1 website/);
+  assert.equal((await event('h1.com')).status, 202);
+  await event('h2.com');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM events WHERE domain IN ('h1.com', 'h2.com')").get().n, 1);
+  const s2 = await req('/api/stats?site=h2.com', { cookie: c });
+  assert.equal(s2.status, 200); assert.deepEqual(s2.data.site_paused, { limit: 1, plan: 'Starter plan' });
+  assert.equal((await req('/api/stats?site=h1.com', { cookie: c })).data.site_paused, undefined);
+});
+
 test('pricing and policy pages', async () => {
   const home = (await req('/home')).data;
   assert.match(home, /Growth/); assert.match(home, /₹799/); assert.match(home, /\$15/); assert.match(home, /href="\/refund"/);
-  assert.match(home, /Enterprise/); assert.match(home, />Contact us</); assert.match(home, /Every plan includes/); assert.doesNotMatch(home, /\{\{/);
+  assert.match(home, /Enterprise/); assert.match(home, />Contact us</); assert.match(home, /Every plan includes/); assert.match(home, /1 website</); assert.match(home, /Up to 3 websites/); assert.match(home, /Up to 10 websites/); assert.doesNotMatch(home, /\{\{/);
   for (const [p, title] of [['/privacy', 'Privacy Policy'], ['/terms', 'Terms of Service'], ['/refund', 'Cancellation &amp; Refund Policy'],
     ['/delivery', 'Delivery Policy'], ['/contact', 'Contact us']]) {
     const r = await req(p);
