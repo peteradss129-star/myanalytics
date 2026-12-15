@@ -822,3 +822,84 @@ test('setup wizard: install check and the one-step-left reminder', async () => {
     await req('/api/sites?domain=setup.com', { method: 'DELETE', cookie: dana });
   } finally { site.close(); }
 });
+
+test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
+  resetRateLimits();
+  const { db, planOf, checkPlanReminders } = require('../server');
+  const signup = async email => (await req('/api/signup', { method: 'POST', body: { email, password: 'plan-password-1' } })).cookie;
+  const erin = await signup('erin@example.com');
+  const erinId = db.prepare("SELECT id FROM users WHERE email = 'erin@example.com'").get().id;
+  let me = (await req('/api/me', { cookie: erin })).data;
+  assert.equal(me.plan, 'trial'); assert.equal(me.active, true); assert.equal(me.usage.limit, 100_000);
+  assert.deepEqual(me.plans.map(p => [p.key, p.pageviews, p.inr[0], p.usd[0]]),
+    [['starter', 10_000, 299, 6], ['growth', 100_000, 799, 15], ['business', 1_000_000, 2499, 49]]);
+  assert.equal(me.is_admin, false);
+  assert.equal((await req('/api/admin/users', { cookie: erin })).status, 404);
+
+  // Trial over: dashboard locked, nothing recorded.
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: erin, body: { domain: 'erin.com' } })).status, 201);
+  db.prepare('UPDATE users SET created_at = ? WHERE id = ?').run(Date.now() - 40 * 864e5, erinId);
+  const stats = await req('/api/stats?site=erin.com', { cookie: erin });
+  assert.equal(stats.status, 402); assert.equal(stats.data.locked, 'trial_ended');
+  await new Promise(r => setTimeout(r, 1));
+  assert.equal(planOf(db.prepare('SELECT * FROM users WHERE id = ?').get(erinId)).active, false);
+
+  // The admin gives a plan: unlocked at once.
+  const ownerCookie = (await req('/api/login', { method: 'POST', body: { email: 'owner@example.com', password: 'owner-password' } })).cookie
+    || (await req('/api/signup', { method: 'POST', body: { email: 'owner@example.com', password: 'owner-password' } })).cookie;
+  const list = await req('/api/admin/users', { cookie: ownerCookie });
+  assert.equal(list.status, 200);
+  assert.equal(list.data.users.find(u => u.email === 'erin@example.com').plan, 'trial_ended');
+  assert.equal((await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'gold' } })).status, 400);
+  const set = await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'starter', period: 'monthly' } });
+  assert.equal(set.data.users.find(u => u.email === 'erin@example.com').plan, 'starter');
+  me = (await req('/api/me', { cookie: erin })).data;
+  assert.equal(me.plan, 'starter'); assert.equal(me.active, true); assert.equal(me.usage.limit, 10_000);
+  assert.ok(me.plan_until > Date.now() + 27 * 864e5);
+  assert.equal((await req('/api/stats?site=erin.com', { cookie: erin })).status, 200);
+  // Extending the same plan adds to its end date.
+  await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'starter', period: 'yearly' } });
+  assert.ok((await req('/api/me', { cookie: erin })).data.plan_until > Date.now() + 390 * 864e5);
+
+  // Monthly limit: the 10,000th pageview is stored and e-mails the owner; the next is not.
+  const ins = db.prepare("INSERT INTO events(ts, domain, name, pathname, visitor_id, session_id) VALUES (?, 'erin.com', 'pageview', '/', 'v', 's')");
+  const now = Date.now();
+  db.exec('BEGIN'); for (let i = 0; i < 9_999; i++) ins.run(now - 1000); db.exec('COMMIT');
+  resetRateLimits();   // also drops the cached monthly counts
+  const sent = [];
+  const orig = mailer.send; mailer.send = async m => { sent.push(m); return 'log'; };
+  try {
+    const count = () => db.prepare("SELECT COUNT(*) AS n FROM events WHERE domain = 'erin.com'").get().n;
+    assert.equal((await event('erin.com')).status, 202);
+    assert.equal(count(), 10_000);
+    await event('erin.com', 'pageview', { path: '/two' });
+    assert.equal(count(), 10_000);
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(sent.filter(m => m.to === 'erin@example.com' && /Tracking paused/.test(m.subject)).length, 1);
+    assert.equal((await req('/api/me', { cookie: erin })).data.usage.pageviews, 10_000);
+
+    // Reminders: a trial that has ended gets one e-mail, never two.
+    const frank = await signup('frank@example.com');
+    assert.ok(frank);
+    db.prepare("UPDATE users SET created_at = ? WHERE email = 'frank@example.com'").run(Date.now() - 31 * 864e5);
+    assert.ok((await checkPlanReminders()).includes('frank@example.com:trial-end'));
+    assert.ok(!(await checkPlanReminders()).some(x => x.startsWith('frank@')));
+    const gina = await signup('gina@example.com');
+    assert.ok(gina);
+    db.prepare("UPDATE users SET created_at = ? WHERE email = 'gina@example.com'").run(Date.now() - 28 * 864e5);
+    assert.ok((await checkPlanReminders()).includes('gina@example.com:trial-3d'));
+  } finally { mailer.send = orig; }
+  await req('/api/sites?domain=erin.com', { method: 'DELETE', cookie: erin });
+});
+
+test('pricing and policy pages', async () => {
+  const home = (await req('/home')).data;
+  assert.match(home, /Growth/); assert.match(home, /₹799/); assert.match(home, /\$15/); assert.match(home, /href="\/refund"/);
+  for (const [p, title] of [['/privacy', 'Privacy Policy'], ['/terms', 'Terms of Service'], ['/refund', 'Cancellation &amp; Refund Policy'],
+    ['/delivery', 'Delivery Policy'], ['/contact', 'Contact us']]) {
+    const r = await req(p);
+    assert.equal(r.status, 200, p); assert.ok(r.data.includes(`<h1>${title}</h1>`), p);
+    assert.ok(!r.data.includes('{{'), p);
+  }
+  assert.equal((await req('/pricing')).location, '/home#pricing');
+});

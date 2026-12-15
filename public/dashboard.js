@@ -98,7 +98,7 @@
     if (opts.body) opts.headers = { 'Content-Type': 'application/json' };
     return fetch(path, opts).then(r => {
       if (r.status === 401) { location.href = '/login'; throw new Error('Not logged in'); }
-      return r.json().then(d => { if (!r.ok) throw new Error(d.error || 'Something went wrong'); return d; });
+      return r.json().then(d => { if (!r.ok) throw Object.assign(new Error(d.error || 'Something went wrong'), { status: r.status, data: d }); return d; });
     });
   }
 
@@ -1317,7 +1317,37 @@
       renderKpis(d);
       chart(d);
       document.querySelectorAll('.panel').forEach(panel => renderPanel(panel, d));
-    }).catch(() => { if (my === seq) $('stats').classList.remove('loading'); });
+      showLocked(null);
+    }).catch(err => {
+      if (my !== seq) return;
+      $('stats').classList.remove('loading');
+      if (err.status === 402) showLocked(err.data && err.data.locked);
+    });
+  }
+  // Trial over / plan ran out: the stats are hidden behind a "choose a plan" card.
+  function showLocked(reason) {
+    $('locked').classList.toggle('hidden', !reason);
+    $('stats').classList.toggle('hidden', !!reason);
+    $('toolbar').classList.toggle('locked-bar', !!reason);
+    if (!reason) return;
+    $('setup-banner').classList.add('hidden');
+    const ended = reason === 'expired';
+    $('locked-title').textContent = SHARE ? 'This dashboard is paused' : ended ? 'Your plan has run out' : 'Your free trial has ended';
+    $('locked-text').textContent = SHARE ? 'Ask the owner of this website to turn it back on.'
+      : 'Your dashboard is locked and new visits are no longer recorded. Everything collected so far is kept, and comes back as soon as you choose a plan.';
+    $('locked-cta').classList.toggle('hidden', !!SHARE);
+  }
+  // Pageviews used this month: amber from 80 %, red when tracking has stopped.
+  function renderPlanBanner(me) {
+    const u = me.usage, b = $('plan-banner');
+    if (!u || !me.active || u.pageviews < u.limit * 0.8) { b.classList.add('hidden'); return; }
+    const full = u.pageviews >= u.limit;
+    const day = new Date(u.resets_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+    b.classList.toggle('full', full);
+    $('plan-banner-text').textContent = full
+      ? `Tracking paused: all ${u.limit.toLocaleString('en-US')} pageviews of this month are used. New visits aren't recorded until ${day}.`
+      : `${Math.floor((u.pageviews / u.limit) * 100)}% of this month's ${u.limit.toLocaleString('en-US')} pageviews used. Tracking stops at 100% until ${day}.`;
+    b.classList.remove('hidden');
   }
   function refresh() { renderRange(); renderChips(); saveUrl(); load(); }
 
@@ -1764,7 +1794,7 @@ app.use((req, res, next) => {
     loadFunnels().then(refresh);
   } else {
     // ?setup=1 (from the "one step left" email) opens the wizard on the code step.
-    window.Account.me.then(() => loadSites()).then(() => { if (qs.get('setup') === '1' && state.site) openWizard(2, state.site); });
+    window.Account.me.then(me => { renderPlanBanner(me); return loadSites(); }).then(() => { if (qs.get('setup') === '1' && state.site) openWizard(2, state.site); });
   }
   // Keep live numbers fresh while the range includes today.
   setInterval(() => { if (!document.hidden && state.to >= today() && $('range-menu').classList.contains('hidden')) load(); }, 30000);

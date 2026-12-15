@@ -22,10 +22,13 @@
     $('account-email').textContent = me.email;
     $('avatar').textContent = initials(me);
     const trial = $('trial');
-    if (me.plan === 'trial') {
-      const n = me.trial_days_left;
-      $('trial-text').textContent = n > 0 ? `${n} trial ${n === 1 ? 'day' : 'days'} left` : 'Trial ended';
-      trial.classList.toggle('ended', n <= 0);
+    const full = me.usage && me.usage.pageviews >= me.usage.limit;
+    const text = me.plan === 'trial' ? `${me.trial_days_left} trial ${me.trial_days_left === 1 ? 'day' : 'days'} left`
+      : me.plan === 'trial_ended' ? 'Trial ended' : me.plan === 'expired' ? 'Plan ended' : full ? 'Pageview limit reached' : null;
+    if (text) {
+      $('trial-text').textContent = text;
+      trial.querySelector('b').textContent = full && me.active ? 'Upgrade' : 'Choose a plan';
+      trial.classList.toggle('ended', !me.active || full);
       trial.classList.remove('hidden');
     } else trial.classList.add('hidden');
     const link = (id, href) => { const a = $(id); if (href) { a.href = href; a.classList.remove('hidden'); } else a.classList.add('hidden'); };

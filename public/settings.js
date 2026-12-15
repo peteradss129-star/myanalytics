@@ -6,23 +6,123 @@
   const fmtDate = ms => { const d = new Date(ms); return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(); };
   const say = (id, text, bad) => { const e = $(id); e.textContent = text; e.classList.toggle('bad', !!bad); };
 
+  const fmtInt = n => Number(n).toLocaleString('en-US');
+  const money = (cur, n) => (cur === 'inr' ? '₹' : '$') + Number(n).toLocaleString(cur === 'inr' ? 'en-IN' : 'en-US');
+  const pick = { per: 'm', cur: /^Asia\/(Kolkata|Calcutta)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '') ? 'inr' : 'usd' };
+  if (['inr', 'usd'].includes(localStorage.getItem('cur'))) pick.cur = localStorage.getItem('cur');
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
   function showPlan(me) {
-    if (me.plan === 'owner') {
-      $('plan-name').textContent = 'Owner';
-      $('plan-detail').textContent = 'This is the account that runs this server. No limits.';
-      $('plan-note').textContent = '';
-      return;
-    }
     const left = me.trial_days_left;
-    $('plan-name').textContent = left > 0 ? 'Free trial' : 'Trial ended';
-    $('plan-detail').textContent = left > 0
-      ? `${left} ${left === 1 ? 'day' : 'days'} left · ends ${fmtDate(me.trial_ends)}`
-      : `Ended ${fmtDate(me.trial_ends)}`;
-    const total = (me.trial_ends - me.created_at) || 1;
-    $('trial-fill').style.width = Math.max(0, Math.min(100, ((me.trial_ends - Date.now()) / total) * 100)) + '%';
-    $('trial-meter').classList.remove('hidden');
-    $('plan-note').textContent = 'Paid plans are coming soon. Your sites keep tracking visitors in the meantime.';
+    const detail = {
+      owner: 'This is the account that runs this server. No limits.',
+      trial: `${left} ${left === 1 ? 'day' : 'days'} left · ends ${me.trial_ends && fmtDate(me.trial_ends)}`,
+      trial_ended: `Ended ${me.trial_ends && fmtDate(me.trial_ends)}. Your dashboard is locked and new visits aren't recorded. Your data is kept.`,
+      expired: `Ran out ${me.plan_until && fmtDate(me.plan_until)}. Your dashboard is locked and new visits aren't recorded. Your data is kept.`,
+    }[me.plan] || `${me.period === 'yearly' ? 'Yearly' : 'Monthly'} · paid until ${fmtDate(me.plan_until)}`;
+    $('plan-name').textContent = me.plan_name;
+    $('plan-detail').textContent = detail;
+    if (me.plan === 'trial') {
+      const total = (me.trial_ends - me.created_at) || 1;
+      $('trial-fill').style.width = Math.max(0, Math.min(100, ((me.trial_ends - Date.now()) / total) * 100)) + '%';
+      $('trial-meter').classList.remove('hidden');
+    }
+    if (me.usage) {
+      const u = me.usage, pct = Math.min(100, (u.pageviews / u.limit) * 100);
+      $('usage-text').textContent = `${fmtInt(u.pageviews)} of ${fmtInt(u.limit)} pageviews this month`;
+      $('usage-reset').textContent = u.pageviews >= u.limit ? `Tracking paused until ${fmtDate(u.resets_at)}` : `Resets ${fmtDate(u.resets_at)}`;
+      $('usage-fill').style.width = pct + '%';
+      $('usage-bar').setAttribute('aria-valuenow', String(Math.round(pct)));
+      $('usage').classList.toggle('warn', pct >= 80 && pct < 100);
+      $('usage').classList.toggle('full', pct >= 100);
+      $('usage').classList.remove('hidden');
+    }
+    $('plan-note').textContent = me.plan === 'owner' ? '' : 'Every plan has every feature and unlimited websites. Pageviews are counted across all your sites, per calendar month.';
+    if (me.plan !== 'owner') { $('plan-pick').classList.remove('hidden'); renderPick(me); }
+    if (me.is_admin) loadAdmin();
   }
+
+  function renderPick(me) {
+    document.querySelectorAll('#plan-pick [data-per]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.per === pick.per)));
+    document.querySelectorAll('#plan-pick [data-cur]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cur === pick.cur)));
+    $('pick-title').textContent = ['trial', 'trial_ended', 'expired'].includes(me.plan) ? 'Choose a plan' : 'Change or renew your plan';
+    const box = $('plan-opts'); box.textContent = '';
+    const used = me.usage ? me.usage.pageviews : 0;
+    const support = me.links.support;
+    for (const p of me.plans) {
+      const current = p.key === me.plan;
+      const card = el('div', 'plan-opt' + (current ? ' current' : '') + (p.key === 'growth' ? ' hot' : ''));
+      if (current) card.appendChild(el('span', 'opt-tag', 'Your plan'));
+      else if (p.key === 'growth') card.appendChild(el('span', 'opt-tag hot', 'Most popular'));
+      card.appendChild(el('b', 'opt-name', p.name));
+      card.appendChild(el('span', 'opt-pv', `${fmtInt(p.pageviews)} pageviews / month`));
+      const price = pick.per === 'm' ? p[pick.cur][0] : p[pick.cur][1];
+      const pr = el('div', 'opt-price'); pr.appendChild(el('span', null, money(pick.cur, price))); pr.appendChild(el('small', null, pick.per === 'm' ? '/month' : '/year'));
+      card.appendChild(pr);
+      if (pick.per === 'y') card.appendChild(el('span', 'opt-eq', `${money(pick.cur, Math.round(p[pick.cur][1] / 12))} a month`));
+      if (used > p.pageviews) card.appendChild(el('span', 'opt-small', 'Smaller than your traffic this month'));
+      const period = pick.per === 'y' ? 'yearly' : 'monthly';
+      const a = el('a', 'btn-like' + (p.key === 'growth' || current ? ' primary' : ''), current ? `Renew ${p.name}` : `Choose ${p.name}`);
+      if (support) {
+        const subject = `Plan request: ${p.name} (${period}, ${money(pick.cur, price)})`;
+        const body = `Hi,\n\nI'd like the ${p.name} plan (${period}, ${money(pick.cur, price)}) for my account ${me.email}.\nPlease send me the payment details.\n\nThanks!`;
+        a.href = `mailto:${support}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      } else a.setAttribute('aria-disabled', 'true');
+      card.appendChild(a);
+      box.appendChild(card);
+    }
+    $('pay-note').textContent = support
+      ? 'Online payment by UPI and card is coming soon. For now, choosing a plan e-mails us; we reply with payment details and switch your plan on the same day.'
+      : 'Online payment by UPI and card is coming soon.';
+  }
+  document.querySelectorAll('#plan-pick [data-per], #plan-pick [data-cur]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.per) pick.per = b.dataset.per; else { pick.cur = b.dataset.cur; localStorage.setItem('cur', pick.cur); }
+    window.Account.me.then(renderPick);
+  }));
+
+  // ---------- Admin: customers and their plans ----------
+  let admin = null;
+  function loadAdmin() {
+    $('admin').classList.remove('hidden');
+    api('/api/admin/users').then(d => { admin = d; renderAdmin(); }).catch(err => say('admin-msg', err.message, true));
+  }
+  function renderAdmin() {
+    const q = $('admin-search').value.trim().toLowerCase();
+    const list = $('admin-list'); list.textContent = '';
+    const rows = admin.users.filter(u => !q || u.email.toLowerCase().includes(q));
+    if (!rows.length) { list.appendChild(el('p', 'muted', 'No customers match.')); return; }
+    for (const u of rows.slice(0, 100)) {
+      const row = el('div', 'admin-row');
+      const who = el('div', 'admin-who');
+      who.appendChild(el('b', null, u.email));
+      const status = u.plan === 'owner' ? 'Owner' : `${u.plan_name}${u.until && u.plan !== 'trial_ended' ? (u.active ? ' · until ' : ' · ended ') + fmtDate(u.until) : ''}`;
+      who.appendChild(el('span', 'muted', `${status} · ${u.sites} site${u.sites === 1 ? '' : 's'} · ${fmtInt(u.pageviews)}${u.limit ? ' / ' + fmtInt(u.limit) : ''} pageviews`));
+      row.appendChild(who);
+      if (u.plan !== 'owner') {
+        const form = el('form', 'admin-set');
+        const plan = el('select'); plan.setAttribute('aria-label', 'Plan for ' + u.email);
+        for (const p of admin.plans) { const o = el('option', null, p.name); o.value = p.key; plan.appendChild(o); }
+        const none = el('option', null, 'No plan'); none.value = 'none'; plan.appendChild(none);
+        plan.value = admin.plans.some(p => p.key === u.plan) ? u.plan : 'growth';
+        const per = el('select'); per.setAttribute('aria-label', 'Period');
+        for (const [v, n] of [['monthly', '+1 month'], ['yearly', '+1 year']]) { const o = el('option', null, n); o.value = v; per.appendChild(o); }
+        if (u.period) per.value = u.period;
+        const go = el('button', 'ghost', 'Apply'); go.type = 'submit';
+        form.append(plan, per, go);
+        form.addEventListener('submit', e => {
+          e.preventDefault();
+          if (plan.value === 'none' && !confirm(`Remove the plan from ${u.email}? Their dashboard locks and tracking stops.`)) return;
+          go.disabled = true;
+          api('/api/admin/plan', { method: 'POST', body: JSON.stringify({ id: u.id, plan: plan.value, period: per.value }) })
+            .then(d => { admin = d; renderAdmin(); say('admin-msg', `Saved for ${u.email}`); })
+            .catch(err => { go.disabled = false; say('admin-msg', err.message, true); });
+        });
+        row.appendChild(form);
+      }
+      list.appendChild(row);
+    }
+  }
+  $('admin-search').addEventListener('input', () => { if (admin) renderAdmin(); });
 
   window.Account.me.then(me => {
     $('name').value = me.name || '';

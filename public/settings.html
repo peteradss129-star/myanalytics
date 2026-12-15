@@ -64,7 +64,30 @@
       </div>
       <div class="meter hidden" id="trial-meter" aria-hidden="true"><i id="trial-fill"></i></div>
     </div>
+    <div class="usage hidden" id="usage">
+      <div class="usage-row"><b id="usage-text"></b><span class="muted" id="usage-reset"></span></div>
+      <div class="meter" role="progressbar" aria-label="Pageviews used this month" id="usage-bar"><i id="usage-fill"></i></div>
+    </div>
     <p class="muted" id="plan-note"></p>
+    <div class="plan-pick hidden" id="plan-pick">
+      <div class="pick-head">
+        <h3 id="pick-title">Choose a plan</h3>
+        <div class="pick-switches">
+          <div class="seg-sm" role="group" aria-label="Billing period"><button type="button" data-per="m" aria-pressed="true">Monthly</button><button type="button" data-per="y" aria-pressed="false">Yearly · 2 months free</button></div>
+          <div class="seg-sm" role="group" aria-label="Currency"><button type="button" data-cur="inr" aria-pressed="false">₹</button><button type="button" data-cur="usd" aria-pressed="true">$</button></div>
+        </div>
+      </div>
+      <div class="plan-opts" id="plan-opts"></div>
+      <p class="muted small" id="pay-note"></p>
+    </div>
+  </section>
+
+  <section class="card settings hidden" id="admin">
+    <h2>Customers <span class="muted small-h">only you see this</span></h2>
+    <p class="muted">Until online payments are switched on: when a customer pays you, give or extend their plan here. Extending the same plan adds a month or a year to its end date.</p>
+    <input type="search" id="admin-search" placeholder="Search by e-mail" aria-label="Search customers">
+    <div class="admin-list" id="admin-list"></div>
+    <p class="note" id="admin-msg" role="status"></p>
   </section>
 
   <section class="card settings" id="security">

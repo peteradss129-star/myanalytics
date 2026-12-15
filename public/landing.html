@@ -23,6 +23,7 @@
     <a href="#features">Features</a>
     <a href="#how">How it works</a>
     <a href="#privacy">Privacy</a>
+    <a href="#pricing">Pricing</a>
     <a href="#faq">FAQ</a>
   </nav>
   <div class="nav-cta">
@@ -197,21 +198,29 @@
   </section>
 
   <!-- Pricing -->
-  <section class="section" id="pricing">
-    <div class="price-card">
-      <div>
-        <span class="kicker">Pricing</span>
-        <h2>Try everything, <em>free for {{TRIAL_DAYS}} days.</em></h2>
-        <p>Every feature, unlimited websites, no credit card. Simple monthly plans based on your traffic are on their way.</p>
-      </div>
-      <ul class="ticks">
-        <li>All features included</li>
-        <li>Unlimited websites</li>
-        <li>Goals, funnels &amp; custom properties</li>
-        <li>Light &amp; dark mode</li>
-      </ul>
-      <a class="btn btn-primary btn-lg" href="/signup">Start free trial</a>
+  <section class="section pricing" id="pricing" data-cur="usd" data-per="m">
+    <div class="section-head">
+      <span class="kicker">Pricing</span>
+      <h2>Pay for your traffic, <em>not for features.</em></h2>
+      <p>Every plan has every feature and unlimited websites. Start with {{TRIAL_DAYS}} days free, no card needed.</p>
     </div>
+    <div class="price-toggles">
+      <div class="seg" role="group" aria-label="Billing period">
+        <button type="button" data-per="m" aria-pressed="true">Monthly</button>
+        <button type="button" data-per="y" aria-pressed="false">Yearly <span class="save">2 months free</span></button>
+      </div>
+      <div class="seg" role="group" aria-label="Currency">
+        <button type="button" data-cur="inr" aria-pressed="false">₹ INR</button>
+        <button type="button" data-cur="usd" aria-pressed="true">$ USD</button>
+      </div>
+    </div>
+    <div class="plans">{{PLAN_CARDS}}</div>
+    <ul class="ticks plan-all">
+      <li>All features on every plan</li>
+      <li>Unlimited websites</li>
+      <li>Goals, funnels, AI visibility &amp; site health</li>
+      <li>Cancel anytime</li>
+    </ul>
   </section>
 
   <!-- FAQ -->
@@ -238,7 +247,11 @@
     </details>
     <details>
       <summary>What happens when my trial ends?</summary>
-      <p>You choose a plan to keep going. Paid plans are launching soon, and your sites keep tracking visitors in the meantime.</p>
+      <p>You choose a plan to keep going. Without a plan the dashboard is locked and new visits are no longer recorded, but everything you collected is kept and comes back as soon as you pick a plan.</p>
+    </details>
+    <details>
+      <summary>What happens if I go over my plan's pageviews?</summary>
+      <p>We e-mail you at 80% and at 100%. At 100%, new visits stop being recorded until the next month starts, or right away again when you move to a bigger plan.</p>
     </details>
     <details>
       <summary>Can I delete my data?</summary>
@@ -254,15 +267,7 @@
   </section>
 </main>
 
-<footer class="foot">
-  <a class="brand" href="/"><img src="/logo.svg" alt="" width="24" height="24"><span>{{APP_NAME}}</span></a>
-  <nav aria-label="Footer">
-    <a href="#features">Features</a>
-    <a href="#privacy">Privacy</a>
-    <a href="/login">Log in</a>
-    <a href="/signup">Sign up</a>
-  </nav>
-  <p class="muted">© {{YEAR}} {{APP_NAME}} · <a href="https://db-ip.com">IP Geolocation by DB-IP</a></p>
-</footer>
+{{FOOTER}}
+<script src="/pricing.js" defer></script>
 </body>
 </html>

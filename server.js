@@ -9,6 +9,7 @@ const geoip = require('./geoip');
 const mailer = require('./mailer');
 const telegram = require('./telegram');
 const monitor = require('./monitor');
+const { legalPages } = require('./legal');
 
 const PORT = Number(process.env.PORT || 8000);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'analytics.db');
@@ -204,6 +205,12 @@ db.exec(`
   if (!cols.has('theme')) db.exec('ALTER TABLE users ADD COLUMN theme TEXT');
   if (!cols.has('telegram_chat')) db.exec('ALTER TABLE users ADD COLUMN telegram_chat TEXT');
   if (!cols.has('telegram_code')) db.exec('ALTER TABLE users ADD COLUMN telegram_code TEXT');
+  // Paid plan: key in PLANS, paid up to plan_until (ms), billed monthly or yearly.
+  if (!cols.has('plan')) db.exec('ALTER TABLE users ADD COLUMN plan TEXT');
+  if (!cols.has('plan_until')) db.exec('ALTER TABLE users ADD COLUMN plan_until INTEGER');
+  if (!cols.has('plan_period')) db.exec('ALTER TABLE users ADD COLUMN plan_period TEXT');
+  // Plan emails already sent, e.g. "trial-3d,trial-end,2026-12:80" so none goes out twice.
+  if (!cols.has('plan_notes')) db.exec('ALTER TABLE users ADD COLUMN plan_notes TEXT');
 }
 {
   // Secret for the read-only shared dashboard link; NULL = not shared.
@@ -472,7 +479,7 @@ function startLogin(req, res, userId) {
 function currentUser(req) {
   const token = cookies(req).sid;
   if (!token) return null;
-  return db.prepare(`SELECT u.id, u.email, u.name, u.theme, u.created_at, u.pass, u.telegram_chat, u.telegram_code FROM logins l JOIN users u ON u.id = l.user_id
+  return db.prepare(`SELECT u.id, u.email, u.name, u.theme, u.created_at, u.pass, u.telegram_chat, u.telegram_code, u.plan, u.plan_until, u.plan_period FROM logins l JOIN users u ON u.id = l.user_id
     WHERE l.token = ? AND l.expires > ?`).get(sha256(token), Date.now()) || null;
 }
 
@@ -612,13 +619,16 @@ const withTheme = (html, theme) => (theme === 'light' || theme === 'dark')
   ? html.replace('<html lang="en">', `<html lang="en" data-theme="${theme}">`) : html;
 
 function accountInfo(user) {
-  const owner = !!ADMIN_EMAIL && user.email === ADMIN_EMAIL;
+  const pl = planOf(user);
   const trialEnds = user.created_at + TRIAL_DAYS * DAY;
+  const used = pl.limit ? monthUsage(user.id) : null;
   return {
     email: user.email, name: user.name || null, created_at: user.created_at, theme: themeOf(user.theme),
-    plan: owner ? 'owner' : 'trial',
-    trial_ends: owner ? null : trialEnds,
-    trial_days_left: owner ? null : Math.max(0, Math.ceil((trialEnds - Date.now()) / DAY)),
+    plan: pl.plan, plan_name: pl.name, active: pl.active, period: pl.period || null, plan_until: pl.until || null,
+    trial_ends: pl.plan === 'owner' ? null : trialEnds,
+    trial_days_left: pl.plan === 'owner' ? null : Math.max(0, Math.ceil((trialEnds - Date.now()) / DAY)),
+    usage: pl.limit ? { pageviews: used, limit: pl.limit, resets_at: nextMonthStart() } : null,
+    plans: PLAN_LIST, is_admin: pl.plan === 'owner',
     links: LINKS,
   };
 }
@@ -716,6 +726,154 @@ function handleDeleteSite(res, user, domain) {
   json(res, 200, { ok: true });
 }
 
+// ---------- Plans and limits ----------
+// Pageviews a month across all of an account's sites. Prices: [monthly, yearly]; yearly = 10 months.
+const PLANS = {
+  starter: { name: 'Starter', pageviews: 10_000, inr: [299, 2990], usd: [6, 60] },
+  growth: { name: 'Growth', pageviews: 100_000, inr: [799, 7990], usd: [15, 150] },
+  business: { name: 'Business', pageviews: 1_000_000, inr: [2499, 24990], usd: [49, 490] },
+};
+const PLAN_LIST = Object.entries(PLANS).map(([key, p]) => ({ key, ...p }));
+const TRIAL_PAGEVIEWS = Math.max(1000, Number(process.env.TRIAL_PAGEVIEWS || 100_000));
+const monthStart = (now = Date.now()) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
+const nextMonthStart = (now = Date.now()) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
+const monthKey = (now = Date.now()) => new Date(now).toISOString().slice(0, 7);
+const isOwner = user => !!ADMIN_EMAIL && user.email === ADMIN_EMAIL;
+
+// { plan, name, active, limit, until, period, reason }. Not active = dashboard locked, nothing tracked.
+function planOf(user, now = Date.now()) {
+  if (isOwner(user)) return { plan: 'owner', name: 'Owner', active: true, limit: null };
+  if (user.plan && PLANS[user.plan] && user.plan_until > now) {
+    return { plan: user.plan, name: PLANS[user.plan].name, active: true, limit: PLANS[user.plan].pageviews, until: user.plan_until, period: user.plan_period };
+  }
+  const trialEnds = user.created_at + TRIAL_DAYS * DAY;
+  if (!user.plan && now < trialEnds) return { plan: 'trial', name: 'Free trial', active: true, limit: TRIAL_PAGEVIEWS, until: trialEnds };
+  if (user.plan) return { plan: 'expired', name: `${(PLANS[user.plan] || {}).name || 'Plan'} (expired)`, active: false, limit: null, until: user.plan_until, reason: 'expired' };
+  return { plan: 'trial_ended', name: 'Trial ended', active: false, limit: null, until: trialEnds, reason: 'trial_ended' };
+}
+
+// Pageviews this calendar month (UTC) on all of a user's sites. Counted from the database once a
+// minute and kept up to date in memory in between, so the limit check costs nothing per event.
+const usageCache = new Map();   // user id -> { month, n, at }
+function monthUsage(userId, now = Date.now()) {
+  const month = monthKey(now);
+  let u = usageCache.get(userId);
+  if (!u || u.month !== month || now - u.at > 60_000) {
+    const n = db.prepare(`SELECT COUNT(*) AS n FROM events WHERE name = 'pageview' AND ts >= ?
+      AND domain IN (SELECT domain FROM sites WHERE user_id = ?)`).get(monthStart(now), userId).n;
+    u = { month, n, at: now }; usageCache.set(userId, u);
+  }
+  return u.n;
+}
+
+// Can this site record anything right now? Owner lookups are cached for a minute.
+const gateCache = new Map();    // domain -> { user, at }
+const siteOwnerQ = db.prepare('SELECT u.* FROM sites s JOIN users u ON u.id = s.user_id WHERE s.domain = ?');
+function siteOwner(domain, now = Date.now()) {
+  let g = gateCache.get(domain);
+  if (!g || now - g.at > 60_000) { g = { user: siteOwnerQ.get(domain) || null, at: now }; gateCache.set(domain, g); }
+  return g.user;
+}
+function trackingAllowed(domain, now = Date.now()) {
+  const user = siteOwner(domain, now);
+  if (!user) return true;                  // legacy site without an account
+  const pl = planOf(user, now);
+  if (!pl.active) return false;
+  return pl.limit == null || monthUsage(user.id, now) < pl.limit;
+}
+// After a pageview is stored: count it, and warn the owner at 80 % and 100 % (once a month each).
+function countPageview(domain, now = Date.now()) {
+  const user = siteOwner(domain, now);
+  if (!user) return;
+  const pl = planOf(user, now);
+  if (pl.limit == null) return;
+  const u = usageCache.get(user.id);
+  if (u && u.month === monthKey(now)) u.n++;
+  const n = monthUsage(user.id, now);
+  for (const [pct, at] of [[100, pl.limit], [80, Math.floor(pl.limit * 0.8)]]) {
+    if (n < at) continue;
+    const note = `${monthKey(now)}:${pct}`;
+    if (addPlanNote(user.id, note)) usageEmail(user, pl, pct, now).catch(e => console.error('[plan] usage email:', e.message));
+    break;
+  }
+}
+// Records a sent plan email; false if it was already sent.
+function addPlanNote(userId, note) {
+  const row = db.prepare('SELECT plan_notes FROM users WHERE id = ?').get(userId);
+  const notes = String((row && row.plan_notes) || '').split(',').filter(Boolean);
+  if (notes.includes(note)) return false;
+  // Keep only this and last month's usage notes plus the trial notes.
+  const keep = notes.filter(x => !/^\d{4}-\d{2}:/.test(x) || x >= monthKey(Date.now() - 40 * DAY));
+  db.prepare('UPDATE users SET plan_notes = ? WHERE id = ?').run([...keep, note].join(','), userId);
+  return true;
+}
+const fmtInt = n => Number(n).toLocaleString('en-US');
+const fmtDay = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+async function usageEmail(user, pl, pct, now) {
+  const link = `${BASE_URL}/settings#plan`;
+  const lines = pct >= 100
+    ? [`⛔ Tracking paused: you've used all ${fmtInt(pl.limit)} pageviews this month`,
+      `Your ${pl.name} plan includes ${fmtInt(pl.limit)} pageviews a month across all your sites. New visits are not being recorded until ${fmtDay(nextMonthStart(now))}.`,
+      'Move to a bigger plan to start tracking again right away.']
+    : [`⚠️ You've used 80% of this month's pageviews`,
+      `${fmtInt(monthUsage(user.id, now))} of ${fmtInt(pl.limit)} pageviews on your ${pl.name} plan. When the limit is reached, new visits stop being recorded until ${fmtDay(nextMonthStart(now))}.`];
+  await notifyUser(user, lines[0].replace(/^\S+ /, ''), lines, link, 'See plans');
+}
+
+// Hourly: trial ending in 3 days, trial ended, paid plan running out in 3 days / ran out.
+async function checkPlanReminders(now = Date.now()) {
+  const sent = [];
+  for (const user of db.prepare('SELECT * FROM users').all()) {
+    if (isOwner(user)) continue;
+    const pl = planOf(user, now);
+    const link = `${BASE_URL}/settings#plan`;
+    let note, lines;
+    if (pl.plan === 'trial' && pl.until - now <= 3 * DAY) {
+      note = 'trial-3d';
+      lines = [`Your free trial ends on ${fmtDay(pl.until)}`, 'Choose a plan to keep your dashboard and keep tracking visitors. Plans start at ₹299 / $6 a month.'];
+    } else if (pl.plan === 'trial_ended') {
+      note = 'trial-end';
+      lines = ['Your free trial has ended', 'Your dashboard is locked and new visits are no longer recorded. Choose a plan to pick up where you left off: your data so far is kept.'];
+    } else if (pl.active && pl.plan !== 'trial' && pl.until - now <= 3 * DAY) {
+      note = `renew-${pl.until}`;
+      lines = [`Your ${pl.name} plan runs out on ${fmtDay(pl.until)}`, 'Renew it to keep your dashboard and keep tracking visitors.'];
+    } else if (pl.plan === 'expired') {
+      note = `expired-${pl.until}`;
+      lines = ['Your plan has run out', 'Your dashboard is locked and new visits are no longer recorded. Renew to pick up where you left off: your data so far is kept.'];
+    }
+    if (!note || !addPlanNote(user.id, note)) continue;
+    sent.push(`${user.email}:${note}`);
+    await notifyUser(user, lines[0], lines, link, 'Choose a plan').catch(e => console.error('[plan] reminder:', e.message));
+  }
+  return sent;
+}
+
+// Admin: give or extend a plan by hand (until online payments are switched on).
+function setPlan(userId, plan, period, now = Date.now()) {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!user) return null;
+  if (plan === 'none') {
+    db.prepare('UPDATE users SET plan = NULL, plan_until = NULL, plan_period = NULL WHERE id = ?').run(userId);
+  } else {
+    // Extending the same, still-running plan adds to its end date; anything else starts today.
+    const from = user.plan === plan && user.plan_until > now ? user.plan_until : now;
+    const d = new Date(from);
+    const until = period === 'yearly' ? Date.UTC(d.getUTCFullYear() + 1, d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes())
+      : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes());
+    db.prepare('UPDATE users SET plan = ?, plan_until = ?, plan_period = ? WHERE id = ?').run(plan, until, period, userId);
+  }
+  gateCache.clear();
+  return db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+}
+function adminUsers(now = Date.now()) {
+  return db.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 500').all().map(u => {
+    const pl = planOf(u, now);
+    return { id: u.id, email: u.email, name: u.name || null, created_at: u.created_at, plan: pl.plan, plan_name: pl.name,
+      active: pl.active, until: pl.until || null, period: pl.period || null, pageviews: monthUsage(u.id, now), limit: pl.limit,
+      sites: db.prepare('SELECT COUNT(*) AS n FROM sites WHERE user_id = ?').get(u.id).n };
+  });
+}
+
 // ---------- Ingest ----------
 // Older rows: rename raw hosts to friendly source names and fill in the channel.
 {
@@ -779,6 +937,8 @@ async function handleEvent(req, res) {
   const domain = String(body.d || '').toLowerCase().replace(/^www\./, '').slice(0, 253);
   if (!/^[a-z0-9.-]+(:\d+)?$/.test(domain)) return send(res, 400, 'bad domain');
   if (!siteExists.get(domain)) return send(res, 403, 'unknown site');
+  // Trial over, plan ran out, or this month's pageviews used up: accept quietly, record nothing.
+  if (!trackingAllowed(domain)) return send(res, 202, 'paused');
 
   let url;
   try { url = new URL(String(body.u || '')); } catch { return send(res, 400, 'bad url'); }
@@ -823,6 +983,7 @@ async function handleEvent(req, res) {
   const loc = locationFrom(req);
   insertEvent.run(now, domain, name, pathname, visitorId, visit.id, visit.source, loc.country,
     browser, os, device, visit.medium, visit.campaign, visit.channel, loc.region, loc.city, cleanProps(body.p));
+  if (name === 'pageview') countPageview(domain, now);
   send(res, 202, 'ok');
 }
 
@@ -1384,11 +1545,13 @@ const MONITOR_EVERY_MS = 5 * 60_000;
 
 async function notifyOwner(domain, subject, lines, button) {
   const u = db.prepare('SELECT u.email, u.telegram_chat FROM sites s JOIN users u ON u.id = s.user_id WHERE s.domain = ?').get(domain);
-  if (!u) return;
+  if (u) await notifyUser(u, subject, lines, button);
+}
+async function notifyUser(u, subject, lines, button, label = 'Open dashboard') {
   const text = lines.join('\n');
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1D1B18">` +
     lines.map((l, i) => `<p style="margin:0 0 8px${i ? '' : ';font-size:18px'}">${i ? escapeHtml(l) : '<b>' + escapeHtml(l) + '</b>'}</p>`).join('') +
-    (button ? `<a href="${escapeHtml(button)}" style="display:inline-block;margin-top:8px;background:#D9502F;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600">Open dashboard</a>` : '') + '</div>';
+    (button ? `<a href="${escapeHtml(button)}" style="display:inline-block;margin-top:8px;background:#D9502F;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600">${escapeHtml(label)}</a>` : '') + '</div>';
   await Promise.allSettled([
     mailer.send({ to: u.email, fromName: APP_NAME, subject, text: button ? `${text}\n${button}` : text, html }),
     u.telegram_chat ? telegram.send(u.telegram_chat, button ? `${text}\n${button}` : text) : null,
@@ -1502,6 +1665,7 @@ async function checkAllSites() {
     }));
   }
   if (gone) await checkSetupReminders(now).catch(e => console.error('[setup reminder]', e.message));
+  if (gone) await checkPlanReminders(now).catch(e => console.error('[plan reminder]', e.message));
 }
 
 // ---------- HTTP ----------
@@ -1543,8 +1707,32 @@ const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NA
 const dashboardHtml = page('index.html');
 const authHtml = page('auth.html');
 const settingsHtml = page('settings.html');
-const landingHtml = page('landing.html').replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS))
+const footerHtml = page('footer.html');
+const money = (cur, n) => (cur === 'inr' ? '₹' : '$') + Number(n).toLocaleString(cur === 'inr' ? 'en-IN' : 'en-US');
+const planCards = PLAN_LIST.map(p => {
+  const price = ['inr', 'usd'].map(c => [['m', p[c][0]], ['y', p[c][1]]].map(([per, v]) =>
+    `<span data-cur="${c}" data-per="${per}">${money(c, v)}</span>`).join('')).join('');
+  const monthly = ['inr', 'usd'].map(c => `<span data-cur="${c}">${money(c, Math.round(p[c][1] / 12))}</span>`).join('');
+  const hot = p.key === 'growth';
+  return `<div class="plan-card${hot ? ' hot' : ''}">${hot ? '<span class="plan-badge">Most popular</span>' : ''}
+      <h3>${p.name}</h3>
+      <p class="plan-pv"><b>${p.pageviews.toLocaleString('en-US')}</b> pageviews a month</p>
+      <p class="plan-price">${price}<small data-per="m">/month</small><small data-per="y">/year</small></p>
+      <p class="plan-eq"><span data-per="m">Billed monthly. Cancel anytime.</span><span data-per="y">${monthly} a month, billed yearly</span></p>
+      <a class="btn ${hot ? 'btn-primary' : 'btn-ghost'}" href="/signup">Start free trial</a>
+    </div>`;
+}).join('\n    ');
+const landingHtml = page('landing.html').replace('{{FOOTER}}', footerHtml).replace('{{PLAN_CARDS}}', planCards)
+  .replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS))
   .replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', String(new Date().getFullYear()));
+// Privacy, terms, refund, delivery and contact pages (details from .env, see legal.js).
+const LEGAL = legalPages({ app: APP_NAME, base: BASE_URL, trialDays: TRIAL_DAYS, plans: PLAN_LIST, trialPageviews: TRIAL_PAGEVIEWS });
+if (LEGAL.missing.length) console.warn(`[legal] Set ${LEGAL.missing.join(', ')} in .env: payment providers check the policy and contact pages.`);
+const LEGAL_TABS = [['privacy', 'Privacy'], ['terms', 'Terms'], ['refund', 'Refunds'], ['delivery', 'Delivery'], ['contact', 'Contact']];
+const legalHtml = Object.fromEntries(Object.entries(LEGAL.pages).map(([k, [title, body]]) => [`/${k}`,
+  page('legal.html').replace('{{FOOTER}}', footerHtml).replaceAll('{{TITLE}}', escapeHtml(title)).replace('{{UPDATED}}', LEGAL.updated)
+    .replace('{{TABS}}', LEGAL_TABS.map(([t, n]) => `<a href="/${t}"${t === k ? ' aria-current="page"' : ''}>${n}</a>`).join(''))
+    .replace('{{BODY}}', body).replaceAll('{{YEAR}}', String(new Date().getFullYear()))]));
 const ASSETS = {
   '/dashboard.js': [pub('dashboard.js'), 'application/javascript; charset=utf-8'],
   '/auth.js': [pub('auth.js'), 'application/javascript; charset=utf-8'],
@@ -1555,6 +1743,7 @@ const ASSETS = {
   '/world.json': [pub('world.json'), 'application/json'],
   '/landing.css': [pub('landing.css'), 'text/css; charset=utf-8'],
   '/qr.js': [pub('qr.js'), 'application/javascript; charset=utf-8'],
+  '/pricing.js': [pub('pricing.js'), 'application/javascript; charset=utf-8'],
 };
 // Landing page screenshots (public/img), cached by browsers for a day.
 const IMAGES = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'public', 'img'))
@@ -1608,6 +1797,8 @@ const server = http.createServer(async (req, res) => {
         const domain = sharedSite(m[1]);
         if (!domain) return json(res, 404, { error: 'Not found' });
         const extra = { 'X-Robots-Tag': 'noindex' };
+        const owner = siteOwner(domain);
+        if (owner && !planOf(owner).active) return json(res, 402, { error: 'This dashboard is paused.', locked: true }, extra);
         if (m[2] === 'stats') return json(res, 200, stats(domain, url.searchParams), extra);
         if (m[2] === 'live') return json(res, 200, live(domain), extra);
         return json(res, 200, db.prepare('SELECT id, name, steps FROM funnels WHERE domain = ? ORDER BY name')
@@ -1629,6 +1820,9 @@ const server = http.createServer(async (req, res) => {
       if (!user) return redirect(res, '/login');
       return send(res, 200, withTheme(settingsHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
     }
+    if (legalHtml[p]) return send(res, 200, withTheme(legalHtml[p], themeOf(user ? user.theme : cookies(req).theme)), HTML,
+      { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
+    if (p === '/pricing') return redirect(res, '/home#pricing');
     // Visitors who aren't logged in see the landing page; /home always shows it.
     if (p === '/home' || ((p === '/' || p === '/index.html') && !user)) {
       return send(res, 200, withTheme(landingHtml, themeOf(user ? user.theme : cookies(req).theme)), HTML,
@@ -1653,6 +1847,23 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'DELETE') return await handleDeleteAccount(req, res, user);
       }
       if (p === '/api/password' && req.method === 'POST') return await handleChangePassword(req, res, user);
+      if (p.startsWith('/api/admin/')) {
+        if (!isOwner(user)) return json(res, 404, { error: 'Not found' });
+        if (p === '/api/admin/users' && req.method === 'GET') return json(res, 200, { users: adminUsers(), plans: PLAN_LIST });
+        if (p === '/api/admin/plan' && req.method === 'POST') {
+          const body = (await readJson(req)) || {};
+          const plan = String(body.plan || ''), period = body.period === 'yearly' ? 'yearly' : 'monthly';
+          if (plan !== 'none' && !PLANS[plan]) return json(res, 400, { error: 'Unknown plan' });
+          const u = setPlan(Number(body.id), plan, period);
+          if (!u) return json(res, 404, { error: 'User not found' });
+          return json(res, 200, { users: adminUsers(), plans: PLAN_LIST });
+        }
+      }
+      // Trial over or plan run out: the dashboard is locked until a plan is chosen.
+      if ((p === '/api/stats' || p === '/api/live') && !planOf(user).active) {
+        const pl = planOf(user);
+        return json(res, 402, { error: pl.reason === 'expired' ? 'Your plan has run out.' : 'Your free trial has ended.', locked: pl.reason });
+      }
       if (p === '/api/sites') {
         if (req.method === 'GET') return json(res, 200, userSites(user));
         if (req.method === 'POST') return await handleAddSite(req, res, user);
@@ -1789,4 +2000,4 @@ if (require.main === module) {
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, installCheck, checkSetupReminders, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };
+module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, installCheck, checkSetupReminders, checkPlanReminders, planOf, setPlan, PLANS, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => { attempts.clear(); usageCache.clear(); gateCache.clear(); } };

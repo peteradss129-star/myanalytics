@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}} · {{APP_NAME}}</title>
+<meta name="description" content="{{TITLE}} for {{APP_NAME}}.">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/landing.css">
+</head>
+<body class="landing legal-page">
+<header class="nav">
+  <a class="brand" href="/home"><img src="/logo.svg" alt="" width="30" height="30"><span>{{APP_NAME}}</span></a>
+  <nav class="nav-links" aria-label="Main">
+    <a href="/home#features">Features</a>
+    <a href="/home#pricing">Pricing</a>
+    <a href="/home#faq">FAQ</a>
+  </nav>
+  <div class="nav-cta">
+    <a class="link-quiet" href="/login">Log in</a>
+    <a class="btn btn-primary" href="/signup">Start free trial</a>
+  </div>
+</header>
+<main class="legal">
+  <nav class="legal-tabs" aria-label="Policies">{{TABS}}</nav>
+  <article>
+    <h1>{{TITLE}}</h1>
+    <p class="legal-date">Last updated: {{UPDATED}}</p>
+    {{BODY}}
+  </article>
+</main>
+{{FOOTER}}
+</body>
+</html>
