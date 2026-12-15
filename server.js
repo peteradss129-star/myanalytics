@@ -928,6 +928,24 @@ function stats(domain, q) {
   };
 }
 
+// Small and cheap, for the dashboard's live counter: visitors and bots in the last
+// 5 minutes, and visitors per minute over the last 30 minutes (oldest first).
+function live(domain) {
+  const now = Date.now();
+  const since = now - 5 * 60_000;
+  const perMin = new Array(30).fill(0);
+  for (const r of db.prepare(`SELECT (? - ts) / 60000 AS ago, COUNT(DISTINCT visitor_id) AS n FROM events
+      WHERE domain = ? AND ts > ? GROUP BY ago`).all(now, domain, now - 30 * 60_000)) {
+    const i = 29 - Math.floor(r.ago);
+    if (i >= 0 && i < 30) perMin[i] = r.n;
+  }
+  return {
+    visitors: db.prepare('SELECT COUNT(DISTINCT visitor_id) AS n FROM events WHERE domain = ? AND ts >= ?').get(domain, since).n,
+    bots: db.prepare('SELECT COUNT(*) AS n FROM bots WHERE domain = ? AND ts >= ?').get(domain, since).n,
+    minutes: perMin,
+  };
+}
+
 // ---------- HTTP ----------
 function send(res, code, body, type = 'text/plain; charset=utf-8', extra = {}) {
   res.writeHead(code, { 'Content-Type': type, ...extra });
@@ -1075,6 +1093,11 @@ const server = http.createServer(async (req, res) => {
           db.prepare('DELETE FROM funnels WHERE id = ?').run(id);
           return json(res, 200, { ok: true });
         }
+      }
+      if (p === '/api/live' && req.method === 'GET') {
+        const domain = String(url.searchParams.get('site') || '').toLowerCase();
+        if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+        return json(res, 200, live(domain));
       }
       if (p === '/api/stats' && req.method === 'GET') {
         const domain = String(url.searchParams.get('site') || '').toLowerCase();

@@ -40,7 +40,13 @@
       <select id="site" aria-label="Website"></select>
       <button id="add-site-btn" type="button" class="ghost" title="Add a website">+ Add site</button>
     </div>
-    <span class="live" id="live-box" title="Visitors in the last 5 minutes"><span class="pulse"></span><b id="realtime">0</b> online now</span>
+    <div class="live-card" id="live-box" title="Visitors in the last 5 minutes. Updates every 10 seconds.">
+      <span class="pulse" aria-hidden="true"></span>
+      <div class="live-text" role="status" aria-live="polite" aria-atomic="true">
+        <b class="live-num" id="realtime">0</b><span class="live-label">online now</span>
+      </div>
+      <svg class="live-spark" id="live-spark" viewBox="0 0 89 28" width="89" height="28" role="img" aria-label="Visitors per minute, last 30 minutes"></svg>
+    </div>
     <a class="bots-pill" id="bots-pill" href="#bots" title="Bots that ran your pages in this period. They are not counted as visitors.">
       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8V4M9 13h.01M15 13h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       <b id="bots-total">0</b> bots<span class="bots-live hidden" id="bots-live-wrap"> · <b id="bots-live">0</b> now</span>

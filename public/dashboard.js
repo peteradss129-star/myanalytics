@@ -581,6 +581,57 @@
       list.appendChild(more);
     }
   }
+  // ---------- Live counter ----------
+  // Polls a small endpoint every 10 s; the number counts up or down to its new value.
+  let liveShown = 0, liveAnim;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  function setLive(n) {
+    const box = $('live-box'), num = $('realtime');
+    box.classList.toggle('quiet', !n);
+    if (n === liveShown) { num.textContent = fmtNum(n); return; }
+    const from = liveShown; liveShown = n;
+    cancelAnimationFrame(liveAnim);
+    if (reduceMotion.matches) { num.textContent = fmtNum(n); return; }
+    box.classList.remove('bump'); void box.offsetWidth; box.classList.add('bump');
+    const t0 = performance.now(), dur = 600;
+    const step = t => {
+      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      num.textContent = fmtNum(Math.round(from + (n - from) * e));
+      if (k < 1) liveAnim = requestAnimationFrame(step);
+    };
+    liveAnim = requestAnimationFrame(step);
+  }
+  function renderSpark(minutes) {
+    const svg = $('live-spark'); svg.textContent = '';
+    const ns = 'http://www.w3.org/2000/svg', H = 28, max = Math.max(1, ...minutes);
+    minutes.forEach((v, i) => {
+      const h = v ? Math.max(3, (v / max) * H) : 1.5;
+      const r = document.createElementNS(ns, 'rect');
+      r.setAttribute('x', i * 3); r.setAttribute('y', H - h); r.setAttribute('width', 2); r.setAttribute('height', h);
+      r.setAttribute('rx', v ? 1 : 0);
+      r.setAttribute('class', v ? 'on' : 'off');
+      const tip = document.createElementNS(ns, 'title');
+      const ago = 29 - i;
+      tip.textContent = `${v} visitor${v === 1 ? '' : 's'} · ${ago ? ago + ' min ago' : 'this minute'}`;
+      r.appendChild(tip);
+      svg.appendChild(r);
+    });
+  }
+  let liveSeq = 0;
+  function pollLive() {
+    if (!state.site || document.hidden) return;
+    const my = ++liveSeq, site = state.site;
+    api('/api/live?site=' + encodeURIComponent(site)).then(l => {
+      if (my !== liveSeq || site !== state.site) return;
+      setLive(l.visitors);
+      renderSpark(l.minutes);
+      $('bots-live').textContent = fmtNum(l.bots);
+      $('bots-live-wrap').classList.toggle('hidden', !l.bots);
+    }).catch(() => {});
+  }
+  setInterval(pollLive, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLive(); });
+
   function renderBotsPill(b) {
     $('bots-total').textContent = fmtNum(b.total);
     $('bots-live').textContent = fmtNum(b.realtime);
@@ -608,8 +659,9 @@
     return api('/api/stats?' + p).then(d => {
       if (my !== seq) return;
       $('stats').classList.remove('loading');
-      $('realtime').textContent = d.realtime;
+      setLive(d.realtime);
       renderBotsPill(d.bots);
+      pollLive();
       $('site-status').textContent = d.pageviews || Object.keys(state.filters).length ? ''
         : 'No pageviews in this period yet. Add the tracking code, then open your site.';
       renderKpis(d);

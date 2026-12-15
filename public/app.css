@@ -92,8 +92,19 @@ button.danger:not(.ghost) { background: var(--bad); border-color: var(--bad); co
 .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .toolbar .spacer { flex: 1; }
 .site-pick { display: flex; gap: 8px; align-items: center; }
-.live { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
-.live b { color: var(--text); font-variant-numeric: tabular-nums; }
+.live-card { display: inline-flex; align-items: center; gap: 12px; padding: 6px 14px 6px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: var(--shadow); }
+.live-text { display: flex; align-items: baseline; gap: 7px; }
+.live-num { display: inline-block; font-size: 26px; line-height: 1.1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; min-width: 1ch; }
+.live-label { color: var(--muted); font-weight: 600; }
+.live-card .pulse { width: 10px; height: 10px; }
+.live-card.quiet .pulse { background: var(--prev); box-shadow: none; animation: none; }
+.live-card.bump .live-num { animation: bump .6s ease; }
+@keyframes bump { 30% { color: var(--good); transform: translateY(-1px); } }
+.live-spark { display: block; overflow: visible; }
+.live-spark rect.on { fill: var(--good); }
+.live-spark rect.off { fill: var(--line); }
+.live-spark rect:hover { opacity: .7; }
+@media (max-width: 420px) { .live-spark { display: none; } }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 0 var(--good); animation: pulse 2s infinite; }
 @keyframes pulse { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }

@@ -159,6 +159,12 @@ test('bots are counted apart and never as visitors', async () => {
   ]);
   assert.deepEqual(s.bots.kinds, [{ label: 'Search', visits: 2 }, { label: 'AI', visits: 1 }, { label: 'Automation', visits: 1 }]);
   assert.deepEqual(s.bots.pages, [{ label: '/blog', visits: 2 }, { label: '/', visits: 1 }, { label: '/pricing', visits: 1 }]);
+  const l = await req('/api/live?site=bot-test.com', { cookie: alice });
+  assert.equal(l.data.visitors, 1);
+  assert.equal(l.data.bots, 4);
+  assert.equal(l.data.minutes.length, 30);
+  assert.equal(l.data.minutes[29], 1);
+  assert.equal((await req('/api/live?site=legacy.com', { cookie: alice })).status, 404);
   // Bots on a site nobody added are still refused.
   assert.equal((await event('nobody-added-this.com', 'pageview', { ua: g })).status, 403);
   // Removing the site removes its bot counts too.
