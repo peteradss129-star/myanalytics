@@ -29,7 +29,7 @@
 
   // ---------- Tilt and glow on cards, spotlight behind the page ----------
   if (finePointer && !calm) {
-    for (const card of $$('.tile, .plan-card, .steps li, .minis li, .frow-img, .ring-card, .checks article')) {
+    for (const card of $$('.tile, .plan-card, .steps li, .minis li, .frow-img, .ring-card, .checks article, .reasons li')) {
       card.classList.add('fx-glow');
       card.addEventListener('pointermove', e => {
         const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
@@ -154,6 +154,31 @@
       pvIn.addEventListener('input', answer); sitesIn.addEventListener('input', answer);
       answer();
     }
+  }
+
+  // ---------- "Made for people like you" tabs ----------
+  const who = $('.who');
+  if (who) {
+    const tabs = $$('[role=tab]', who);
+    const show = (t, focus) => {
+      for (const x of tabs) {
+        const on = x === t;
+        x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1;
+        document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
+      }
+      if (focus) t.focus();
+    };
+    who.classList.add('tabbed');
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => show(t));
+      t.addEventListener('keydown', e => {
+        const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (d) { e.preventDefault(); show(tabs[(i + d + tabs.length) % tabs.length], true); }
+        else if (e.key === 'Home') { e.preventDefault(); show(tabs[0], true); }
+        else if (e.key === 'End') { e.preventDefault(); show(tabs[tabs.length - 1], true); }
+      });
+    });
+    show(tabs[0]);
   }
 
   // ---------- Close the phone menu after picking a link ----------
