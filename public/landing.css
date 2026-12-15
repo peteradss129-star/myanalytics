@@ -260,3 +260,12 @@ main { position: relative; z-index: 1; }
   .contact-list { grid-template-columns: 1fr; gap: 2px; }
   .contact-list dd { margin-bottom: 12px; }
 }
+
+/* Beyond analytics */
+#more .bento { margin-top: 0; }
+.t-ai { grid-column: span 6; background: radial-gradient(70% 90% at 0% 0%, var(--wash), transparent 60%), var(--card); }
+.t-health, .t-speed, .t-stuck, .t-qr { grid-column: span 3; }
+.tile-tag { display: inline-block; font-size: 12px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; color: var(--accent);
+  background: var(--wash); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); padding: 3px 10px; border-radius: 999px; margin-bottom: 12px; }
+@media (max-width: 900px) { .t-health, .t-speed, .t-stuck, .t-qr { grid-column: span 6; } }
+.t-ai .tile-text { max-width: 760px; }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{APP_NAME}}: simple, cookie-free website analytics</title>
-<meta name="description" content="See where your visitors come from, what they read and what makes them buy. No cookies, no cookie banner, a script under 2 KB. Start a {{TRIAL_DAYS}}-day free trial.">
+<meta name="description" content="See where your visitors come from, what they read and what makes them buy. AI visibility, site health, real-user speed and rage clicks included. No cookies, no cookie banner, a script under 2 KB. Start a {{TRIAL_DAYS}}-day free trial.">
 <meta property="og:title" content="{{APP_NAME}}: simple, cookie-free website analytics">
 <meta property="og:description" content="Know your visitors. Not their secrets. Privacy-first analytics with a script under 2 KB.">
 <meta property="og:type" content="website">
@@ -21,7 +21,7 @@
   <a class="brand" href="/"><img src="/logo.svg" alt="" width="30" height="30"><span>{{APP_NAME}}</span></a>
   <nav class="nav-links" aria-label="Main">
     <a href="#features">Features</a>
-    <a href="#how">How it works</a>
+    <a href="#more">Beyond analytics</a>
     <a href="#privacy">Privacy</a>
     <a href="#pricing">Pricing</a>
     <a href="#faq">FAQ</a>
@@ -37,7 +37,7 @@
   <section class="hero">
     <span class="eyebrow"><i class="dot"></i>Cookie-free web analytics</span>
     <h1>Know your visitors.<br><em>Not their secrets.</em></h1>
-    <p class="lede">{{APP_NAME}} shows where your visitors come from, what they read and what makes them buy, without cookies, without following people around the web, and without a cookie banner.</p>
+    <p class="lede">{{APP_NAME}} shows where your visitors come from, what they read and what makes them buy, and tells you when your site breaks, slows down or confuses people. No cookies, no following people around the web, no cookie banner.</p>
     <div class="hero-cta">
       <a class="btn btn-primary btn-lg" href="/signup">Start your {{TRIAL_DAYS}}-day free trial</a>
       <a class="btn btn-ghost btn-lg" href="#features">See it in action <span aria-hidden="true">↓</span></a>
@@ -76,7 +76,7 @@
       <li><h3>Campaigns made clear</h3><p>UTM links are sorted automatically into Organic and Paid Search, Social, Email and Affiliates, so you know which campaign really works.</p></li>
       <li><h3>Funnels that show the leak</h3><p>Line up pages and goals in order and see how many visitors reach each step, and where the rest give up.</p></li>
       <li><h3>Goals with the details</h3><p>Count signups, purchases or clicks, attach details like plan or price, and compare their conversion rates.</p></li>
-      <li><h3>Bots kept out</h3><p>Crawlers, scrapers and headless browsers are dropped before they reach your stats, so you see people, not machines.</p></li>
+      <li><h3>Bots counted apart</h3><p>Crawlers, scrapers and AI bots never count as visitors. They get their own counter, so you see people in your stats and still know who's reading your site.</p></li>
       <li><h3>Made for modern sites</h3><p>Single-page apps built with React, Next.js or Vue are tracked automatically as visitors move between pages.</p></li>
       <li><h3>Down to the city</h3><p>Country, region and city for every visit, worked out on the fly. The IP address itself is never saved.</p></li>
       <li><h3>Your own visits ignored</h3><p>Visits from localhost never count, and one switch in your browser keeps your own clicks out of the numbers.</p></li>
@@ -152,6 +152,71 @@
     </ul>
   </section>
 
+  <!-- Beyond analytics -->
+  <section class="section" id="more">
+    <div class="section-head">
+      <span class="kicker">Beyond the numbers</span>
+      <h2>It doesn't just count visits. <em>It tells you what's wrong.</em></h2>
+      <p>Most analytics tools stop at charts. {{APP_NAME}} also watches your site, your speed and your place in AI answers, and tells you in plain words what to fix.</p>
+    </div>
+
+    <div class="bento">
+      <article class="tile t-ai">
+        <div class="tile-text">
+          <span class="tile-tag">AI visibility</span>
+          <h3>See what ChatGPT reads, and what it sends you</h3>
+          <p>Which AI crawlers read your pages, how often an assistant opened a page to answer someone, and how many of those people visit and buy. We check your robots.txt too, and warn you when an AI stops coming.</p>
+        </div>
+        <img class="only-light" src="/img/f-ai-light.webp" width="1600" height="602" alt="AI visibility: AI crawlers orbiting the site, and the journey from AI reads to visitors and goals" loading="lazy"><img class="only-dark" src="/img/f-ai-dark.webp" width="1600" height="602" alt="AI visibility: AI crawlers orbiting the site, and the journey from AI reads to visitors and goals" loading="lazy">
+      </article>
+
+      <article class="tile t-health">
+        <div class="tile-text">
+          <span class="tile-tag">Site health</span>
+          <h3>Knows your site is down. And why.</h3>
+          <p>Checked every 5 minutes. Not just "down", but the reason: an expired SSL certificate (the red "not private" screen), a domain that stopped working, a server error. You hear it on e-mail and Telegram first, not from a customer.</p>
+        </div>
+        <img class="only-light" src="/img/f-health-light.webp" width="1600" height="522" alt="Site health card explaining the site is down because the SSL certificate expired" loading="lazy"><img class="only-dark" src="/img/f-health-dark.webp" width="1600" height="522" alt="Site health card explaining the site is down because the SSL certificate expired" loading="lazy">
+      </article>
+
+      <article class="tile t-speed">
+        <div class="tile-text">
+          <span class="tile-tag">Real-user speed</span>
+          <h3>How fast it really is, on their phones</h3>
+          <p>Google's Core Web Vitals measured on your real visitors, not in a lab: loading, responsiveness and stability, with the slowest pages first.</p>
+        </div>
+        <img class="only-light" src="/img/f-speed-light.webp" width="1600" height="650" alt="Speed gauges for loading, responsiveness and visual stability with Google ratings" loading="lazy"><img class="only-dark" src="/img/f-speed-dark.webp" width="1600" height="650" alt="Speed gauges for loading, responsiveness and visual stability with Google ratings" loading="lazy">
+      </article>
+
+      <article class="tile t-stuck">
+        <div class="tile-text">
+          <span class="tile-tag">Rage &amp; dead clicks</span>
+          <h3>Where people get stuck</h3>
+          <p>Buttons clicked again and again, or things that look clickable but do nothing. See the exact button and page, then fix it.</p>
+        </div>
+        <img class="only-light" src="/img/f-frustration-light.webp" width="1600" height="769" alt="Rage and dead clicks with the buttons and pages where visitors got stuck" loading="lazy"><img class="only-dark" src="/img/f-frustration-dark.webp" width="1600" height="769" alt="Rage and dead clicks with the buttons and pages where visitors got stuck" loading="lazy">
+      </article>
+
+      <article class="tile t-qr">
+        <div class="tile-text">
+          <span class="tile-tag">QR codes &amp; short links</span>
+          <h3>Count your posters and WhatsApp shares</h3>
+          <p>Make a QR code for a poster, visiting card or shop counter, or a short link for WhatsApp and Instagram. Every scan, visitor and sale is counted.</p>
+        </div>
+        <img class="only-light" src="/img/f-links-light.webp" width="1600" height="589" alt="QR codes and short links with scans, visitors and goals" loading="lazy"><img class="only-dark" src="/img/f-links-dark.webp" width="1600" height="589" alt="QR codes and short links with scans, visitors and goals" loading="lazy">
+      </article>
+    </div>
+
+    <ul class="minis">
+      <li><b>Traffic alerts</b><span>"🔥 40 people on your site right now", on e-mail or Telegram.</span></li>
+      <li><b>Bots, counted apart</b><span>Google, ChatGPT and other bots shown on their own, never as visitors.</span></li>
+      <li><b>TV mode</b><span>A big live screen for the office wall.</span></li>
+      <li><b>Share a link</b><span>A read-only dashboard for your client or team, no login.</span></li>
+      <li><b>Clicks tracked for you</b><span>Outbound links, file downloads and broken (404) pages, without extra code.</span></li>
+      <li><b>2-minute setup</b><span>Step-by-step for WordPress, Shopify, Wix and more, with a "Test installation" button.</span></li>
+    </ul>
+  </section>
+
   <!-- How it works -->
   <section class="section" id="how">
     <div class="section-head">
@@ -162,19 +227,19 @@
       <li>
         <span class="num">1</span>
         <h3>Add your website</h3>
-        <p>Create an account and type your domain. That's the whole form.</p>
+        <p>Create an account and type your domain. We check it opens and spot what it's built with.</p>
       </li>
       <li>
         <span class="num">2</span>
         <h3>Paste one line</h3>
-        <p>Put the snippet in the &lt;head&gt; of your site.</p>
+        <p>Put the snippet in the &lt;head&gt; of your site. We show you where for WordPress, Shopify, Wix and more, or send it to your developer.</p>
         <pre class="code"><code>&lt;script defer data-domain="yoursite.com"
   src="{{BASE_URL}}/js/s.js"&gt;&lt;/script&gt;</code></pre>
       </li>
       <li>
         <span class="num">3</span>
-        <h3>Watch it come alive</h3>
-        <p>Visitors show up within seconds. No waiting a day for reports.</p>
+        <h3>Test, and watch it come alive</h3>
+        <p>Press "Test installation": it tells you if the code is connected, or exactly what's wrong. Visitors show up within seconds.</p>
       </li>
     </ol>
   </section>
@@ -239,7 +304,7 @@
     </details>
     <details>
       <summary>How do I install it?</summary>
-      <p>Add your site, copy the one-line snippet and paste it into the &lt;head&gt; of your pages. On WordPress, Shopify, Webflow or Wix, use the "custom code" or "header scripts" setting.</p>
+      <p>Add your site, copy the one-line snippet and paste it into the &lt;head&gt; of your pages. The setup guide shows the exact steps for WordPress, Shopify, Wix, Webflow, Blogger and Squarespace, and "Test installation" tells you when it's connected.</p>
     </details>
     <details>
       <summary>Can I track button clicks, signups and sales?</summary>
