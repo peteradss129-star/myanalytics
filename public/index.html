@@ -41,6 +41,7 @@
       <select id="site" aria-label="Website"></select>
       <button id="add-site-btn" type="button" class="ghost" title="Add a website">+ Add site</button>
     </div>
+    <a class="health-pill hidden" id="health-pill" href="#health"><span class="dot"></span><span id="health-pill-text">Checking site…</span></a>
     <a class="bots-pill" id="bots-pill" href="#bots" title="Bots that ran your pages in this period. They are not counted as visitors.">
       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8V4M9 13h.01M15 13h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       <b id="bots-total">0</b> bots<span class="bots-live hidden" id="bots-live-wrap"> · <b id="bots-live">0</b> now</span>
@@ -163,6 +164,13 @@
         </div>
         <div class="list"></div>
       </section>
+      <section class="card wide ai-card" id="ai">
+        <div class="panel-title">
+          <h2>AI visibility</h2>
+          <p class="muted">Is AI reading your site, and is it sending people to you?</p>
+        </div>
+        <div class="ai-body" id="ai-body"></div>
+      </section>
       <section class="card panel wide bots-panel" data-panel="bots" id="bots">
         <div class="panel-title">
           <h2>Bots</h2>
@@ -193,6 +201,16 @@
     </section>
 
     <div class="owner-cards">
+      <section class="card health-card" id="health">
+        <div class="health-head">
+          <h2>Site health</h2>
+          <span class="muted small" id="health-checked"></span>
+          <button type="button" class="ghost" id="health-check">Check now</button>
+        </div>
+        <div class="health-status" id="health-status"></div>
+        <div class="health-checks" id="health-checks"></div>
+        <div class="health-incidents" id="health-incidents"></div>
+      </section>
       <section class="card share-card" id="share-card">
         <h2>Share this dashboard</h2>
         <p class="muted">Send a link to a client or teammate. They see these stats without logging in and can't change anything.</p>

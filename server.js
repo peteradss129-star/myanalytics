@@ -8,6 +8,7 @@ const { DatabaseSync } = require('node:sqlite');
 const geoip = require('./geoip');
 const mailer = require('./mailer');
 const telegram = require('./telegram');
+const monitor = require('./monitor');
 
 const PORT = Number(process.env.PORT || 8000);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'analytics.db');
@@ -113,6 +114,28 @@ db.exec(`
     telegram INTEGER NOT NULL,
     last_sent INTEGER NOT NULL DEFAULT 0
   );
+  -- Site health: the latest check of each site's home page.
+  CREATE TABLE IF NOT EXISTS monitors (
+    domain TEXT PRIMARY KEY REFERENCES sites(domain) ON DELETE CASCADE,
+    status TEXT NOT NULL,         -- up, warn, down
+    result TEXT NOT NULL,         -- JSON from monitor.checkSite
+    risk TEXT,                    -- JSON from monitor.webRisk
+    checked_at INTEGER NOT NULL,
+    since INTEGER NOT NULL,       -- when the current status started
+    fails INTEGER NOT NULL DEFAULT 0,
+    notified INTEGER NOT NULL DEFAULT 0,   -- 1 = owner was told the site is down
+    risk_checked_at INTEGER NOT NULL DEFAULT 0,
+    warn_sent_at INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS incidents (
+    id INTEGER PRIMARY KEY,
+    domain TEXT NOT NULL REFERENCES sites(domain) ON DELETE CASCADE,
+    started INTEGER NOT NULL,
+    ended INTEGER,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_incidents_domain ON incidents(domain, started);
 `);
 
 // Columns added after the first release.
@@ -918,6 +941,34 @@ function stats(domain, q) {
       GROUP BY pathname ORDER BY visits DESC, label LIMIT 50`),
   };
 
+  // AI visibility: people sent by AI assistants and AI crawlers reading the site, side by side.
+  // Date range only, like bots (crawlers have no visits to filter).
+  const aiVisitors = (a, b) => db.prepare(`SELECT COUNT(DISTINCT visitor_id) AS n FROM events
+    WHERE domain = ? AND ts >= ? AND ts <= ? AND channel = 'AI Assistants'`).get(domain, a, b).n;
+  const aiReads = (a, b) => db.prepare(`SELECT COUNT(*) AS n FROM bots WHERE domain = ? AND ts >= ? AND ts <= ? AND kind = 'AI'`)
+    .get(domain, a, b).n;
+  const aiPages = new Map();
+  for (const r of botQ(`SELECT pathname AS label, COUNT(*) AS n FROM bots WHERE domain = ? AND ts >= ? AND ts <= ? AND kind = 'AI'
+      GROUP BY pathname`)) aiPages.set(r.label, { label: r.label, reads: r.n, visitors: 0 });
+  for (const r of botQ(`SELECT pathname AS label, COUNT(DISTINCT visitor_id) AS n FROM events
+      WHERE domain = ? AND ts >= ? AND ts <= ? AND channel = 'AI Assistants' AND name = 'pageview' GROUP BY pathname`)) {
+    const p = aiPages.get(r.label) || { label: r.label, reads: 0, visitors: 0 };
+    p.visitors = r.n; aiPages.set(r.label, p);
+  }
+  const aiNow = { visitors: aiVisitors(start, end), reads: aiReads(start, end) };
+  const ai = {
+    visitors: aiNow.visitors,
+    reads: aiNow.reads,
+    changes: { visitors: change(aiNow.visitors, aiVisitors(start - days * DAY, start - 1)),
+      reads: change(aiNow.reads, aiReads(start - days * DAY, start - 1)) },
+    share: now.visitors ? Math.round((aiNow.visitors / now.visitors) * 1000) / 10 : 0,   // % of all visitors
+    assistants: botQ(`SELECT source AS label, COUNT(DISTINCT visitor_id) AS visitors FROM events
+      WHERE domain = ? AND ts >= ? AND ts <= ? AND channel = 'AI Assistants' GROUP BY source ORDER BY visitors DESC, label`),
+    crawlers: botQ(`SELECT bot AS label, COUNT(*) AS visits FROM bots WHERE domain = ? AND ts >= ? AND ts <= ? AND kind = 'AI'
+      GROUP BY bot ORDER BY visits DESC, label`),
+    pages: [...aiPages.values()].sort((a, b) => (b.reads + b.visitors) - (a.reads + a.visitors) || a.label.localeCompare(b.label)).slice(0, 50),
+  };
+
   let funnelOut = null;
   if (funnel) {
     const f = db.prepare('SELECT id, name, steps FROM funnels WHERE id = ? AND domain = ?').get(funnel, domain);
@@ -942,6 +993,7 @@ function stats(domain, q) {
     prop_keys: propKeys, prop: propKey, props: propValues,
     funnel: funnelOut,
     bots,
+    ai,
   };
 }
 
@@ -1059,6 +1111,98 @@ async function onTelegramMessage({ chatId, text }) {
     return telegram.send(chatId, 'Done. You will not get alerts here any more.');
   }
   return telegram.send(chatId, `This bot sends traffic alerts from ${APP_NAME}. Turn them on from your dashboard.`);
+}
+
+// ---------- Site health ----------
+// Every 5 minutes each site's home page is opened. Two failed checks in a row count as down
+// (one blip is not an outage); the owner hears when it goes down, why, and when it is back.
+const MONITOR_EVERY_MS = 5 * 60_000;
+const RISK_EVERY_MS = 60 * 60_000;
+
+async function notifyOwner(domain, subject, lines, button) {
+  const u = db.prepare('SELECT u.email, u.telegram_chat FROM sites s JOIN users u ON u.id = s.user_id WHERE s.domain = ?').get(domain);
+  if (!u) return;
+  const text = lines.join('\n');
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1D1B18">` +
+    lines.map((l, i) => `<p style="margin:0 0 8px${i ? '' : ';font-size:18px'}">${i ? escapeHtml(l) : '<b>' + escapeHtml(l) + '</b>'}</p>`).join('') +
+    (button ? `<a href="${escapeHtml(button)}" style="display:inline-block;margin-top:8px;background:#D9502F;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600">Open dashboard</a>` : '') + '</div>';
+  await Promise.allSettled([
+    mailer.send({ to: u.email, fromName: APP_NAME, subject, text: button ? `${text}\n${button}` : text, html }),
+    u.telegram_chat ? telegram.send(u.telegram_chat, button ? `${text}\n${button}` : text) : null,
+  ]).then(r => r.forEach(x => x.status === 'rejected' && console.error('[health] notify:', x.reason && x.reason.message)));
+}
+
+const healthRuns = new Map();   // domain -> running check promise (one at a time per site)
+function runHealth(domain, opts = {}) {
+  if (healthRuns.has(domain)) return healthRuns.get(domain);
+  const p = runHealthOnce(domain, opts).finally(() => healthRuns.delete(domain));
+  healthRuns.set(domain, p);
+  return p;
+}
+async function runHealthOnce(domain, { now = Date.now(), checkOpts = {} } = {}) {
+  const prev = db.prepare('SELECT * FROM monitors WHERE domain = ?').get(domain);
+  const result = await monitor.checkSite(domain, checkOpts);
+  let risk = prev && prev.risk ? JSON.parse(prev.risk) : null, riskAt = prev ? prev.risk_checked_at : 0;
+  if (monitor.webRiskEnabled() && now - riskAt >= RISK_EVERY_MS) {
+    try { risk = await monitor.webRisk(domain); riskAt = now; } catch (e) { console.error('[health] web risk:', e.message); }
+  }
+  // The red "Dangerous site" screen counts as down: visitors are turned away just the same.
+  if (result.ok && risk && risk.threats && risk.threats.length) {
+    Object.assign(result, { ok: false, reason: 'unsafe', title: 'Google marks this site as dangerous',
+      detail: `Chrome and other browsers show a red "Dangerous site" screen (${risk.threats.join(', ')}). ` +
+        'Visitors are warned away. Clean the site, then ask Google for a review in Search Console → Security issues.' });
+  }
+  const fails = result.ok ? 0 : (prev ? prev.fails : 0) + 1;
+  const wasDown = prev && prev.status === 'down';
+  // Down only after two failed checks in a row; a red screen, bad SSL or a site's very first
+  // check needs no second look.
+  const confirmed = !result.ok && (fails >= 2 || !prev || ['unsafe', 'ssl'].includes(result.reason));
+  const status = confirmed ? 'down' : !result.ok ? (wasDown ? 'down' : (prev ? prev.status : 'up')) : result.warnings.length ? 'warn' : 'up';
+  const since = !prev || (prev.status === 'down') !== (status === 'down') ? now : prev.since;
+  let notified = prev ? prev.notified : 0, warnSent = prev ? prev.warn_sent_at : 0;
+  const link = `${BASE_URL}/?site=${encodeURIComponent(domain)}#health`;
+
+  if (status === 'down' && !wasDown) {
+    db.prepare('INSERT INTO incidents(domain, started, title, detail) VALUES (?, ?, ?, ?)').run(domain, now, result.title, result.detail);
+    notified = 1;
+    await notifyOwner(domain, `🔴 ${domain} is down: ${result.title}`, [`🔴 ${domain} is down`, `Problem: ${result.title}`, result.detail], link);
+  } else if (status !== 'down' && wasDown) {
+    db.prepare('UPDATE incidents SET ended = ? WHERE domain = ? AND ended IS NULL').run(now, domain);
+    const mins = Math.max(1, Math.round((now - prev.since) / 60_000));
+    if (prev.notified) await notifyOwner(domain, `🟢 ${domain} is back up`, [`🟢 ${domain} is back up`, `It was down for about ${mins} minute${mins === 1 ? '' : 's'}.`], link);
+    notified = 0;
+  }
+  const sslWarn = result.ok && result.warnings.find(w => w.reason === 'ssl_expiring');
+  if (sslWarn && now - warnSent >= 24 * 60 * 60_000) {
+    warnSent = now;
+    await notifyOwner(domain, `⚠️ ${domain}: ${sslWarn.title}`, [`⚠️ ${domain}: ${sslWarn.title}`, sslWarn.detail], link);
+  }
+  db.prepare(`INSERT INTO monitors(domain, status, result, risk, checked_at, since, fails, notified, risk_checked_at, warn_sent_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain) DO UPDATE SET status = excluded.status, result = excluded.result,
+    risk = excluded.risk, checked_at = excluded.checked_at, since = excluded.since, fails = excluded.fails,
+    notified = excluded.notified, risk_checked_at = excluded.risk_checked_at, warn_sent_at = excluded.warn_sent_at`)
+    .run(domain, status, JSON.stringify(result), risk ? JSON.stringify(risk) : null, now, since, fails, notified, riskAt, warnSent);
+  return healthInfo(domain);
+}
+
+function healthInfo(domain) {
+  const m = db.prepare('SELECT * FROM monitors WHERE domain = ?').get(domain);
+  return {
+    status: m ? m.status : 'unknown',
+    checked_at: m ? m.checked_at : null,
+    since: m ? m.since : null,
+    result: m ? JSON.parse(m.result) : null,
+    risk: m && m.risk ? JSON.parse(m.risk) : { checked: false },
+    risk_available: monitor.webRiskEnabled(),
+    incidents: db.prepare('SELECT started, ended, title, detail FROM incidents WHERE domain = ? ORDER BY started DESC LIMIT 10').all(domain),
+  };
+}
+
+async function checkAllSites() {
+  const domains = db.prepare('SELECT domain FROM sites WHERE user_id IS NOT NULL').all().map(r => r.domain);
+  for (let i = 0; i < domains.length; i += 4) {   // four at a time
+    await Promise.all(domains.slice(i, i + 4).map(d => runHealth(d).catch(e => console.error('[health]', d, e.message))));
+  }
 }
 
 // ---------- HTTP ----------
@@ -1255,6 +1399,23 @@ const server = http.createServer(async (req, res) => {
         db.prepare('UPDATE users SET telegram_chat = NULL, telegram_code = NULL WHERE id = ?').run(user.id);
         return json(res, 200, { ok: true });
       }
+      if (p === '/api/health') {
+        if (req.method === 'GET') {
+          const domain = String(url.searchParams.get('site') || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          const info = healthInfo(domain);
+          // First visit: check right away instead of waiting for the next round.
+          if (info.status === 'unknown') return json(res, 200, await runHealth(domain));
+          return json(res, 200, info);
+        }
+        if (req.method === 'POST') {
+          const domain = String(((await readJson(req)) || {}).site || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          const last = db.prepare('SELECT checked_at FROM monitors WHERE domain = ?').get(domain);
+          if (last && Date.now() - last.checked_at < 30_000) return json(res, 200, healthInfo(domain));
+          return json(res, 200, await runHealth(domain));
+        }
+      }
       if (p === '/api/live' && req.method === 'GET') {
         const domain = String(url.searchParams.get('site') || '').toLowerCase();
         if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
@@ -1277,10 +1438,14 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   geoip.init(path.dirname(DB_PATH));
   setInterval(() => checkAlerts().catch(e => console.error('[alerts]', e.message)), 60_000).unref();
+  if (process.env.HEALTH_CHECKS !== '0') {
+    setTimeout(() => checkAllSites().catch(e => console.error('[health]', e.message)), 30_000).unref();
+    setInterval(() => checkAllSites().catch(e => console.error('[health]', e.message)), MONITOR_EVERY_MS).unref();
+  }
   telegram.poll(onTelegramMessage);
   server.listen(PORT, () => {
     console.log(`Analytics running on http://localhost:${PORT}`);
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, detectBot, checkAlerts, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };
+module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };

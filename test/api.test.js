@@ -12,7 +12,7 @@ process.env.ADMIN_EMAIL = 'owner@example.com';
 process.env.BASE_URL = 'https://stats.example.com';
 
 const mailer = require('../mailer');
-const { detectBot, checkAlerts, onTelegramMessage, resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
+const { detectBot, runHealth, checkAlerts, onTelegramMessage, resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
 let base;
 
 before(() => new Promise(r => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r(); })));
@@ -180,6 +180,98 @@ test('tracker sends outbound clicks, downloads and 404s on its own', async () =>
   assert.match(js, /Outbound Link: Click/);
   assert.match(js, /File Download/);
   assert.match(js, /data-404/);
+});
+
+test('AI visibility: AI visitors and AI crawler reads per page', async () => {
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'ai-site.com' } })).status, 201);
+  await event('ai-site.com', 'pageview', { path: '/guide', r: 'https://chatgpt.com/' });
+  await event('ai-site.com', 'pageview', { path: '/guide', r: 'https://www.perplexity.ai/search', ua: UA + ' p' });
+  await event('ai-site.com', 'pageview', { path: '/', r: 'https://www.google.com/', ua: UA + ' g' });
+  await event('ai-site.com', 'pageview', { path: '/guide', ua: 'GPTBot/1.2' });
+  await event('ai-site.com', 'pageview', { path: '/pricing', ua: 'GPTBot/1.2' });
+  await event('ai-site.com', 'pageview', { path: '/pricing', ua: 'ClaudeBot/1.0' });
+  await event('ai-site.com', 'pageview', { path: '/pricing', ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)' });  // not AI
+  const { ai } = (await req('/api/stats?site=ai-site.com', { cookie: alice })).data;
+  assert.equal(ai.visitors, 2);
+  assert.equal(ai.reads, 3);
+  assert.equal(ai.share, 66.7);
+  assert.deepEqual(ai.changes, { visitors: null, reads: null });
+  assert.deepEqual(ai.assistants, [{ label: 'ChatGPT', visitors: 1 }, { label: 'Perplexity', visitors: 1 }]);
+  assert.deepEqual(ai.crawlers, [{ label: 'GPTBot', visits: 2 }, { label: 'ClaudeBot', visits: 1 }]);
+  assert.deepEqual(ai.pages, [{ label: '/guide', reads: 1, visitors: 2 }, { label: '/pricing', reads: 2, visitors: 0 }]);
+  await req('/api/sites?domain=ai-site.com', { method: 'DELETE', cookie: alice });
+});
+
+test('site health: explains what is wrong', async () => {
+  const monitor = require('../monitor');
+  const http = require('node:http');
+  let mode = 'ok';
+  const site = http.createServer((q, r) => {
+    if (mode === 'ok') return r.end('<!doctype html><html><head><script defer src="https://x.test/js/s.js"></script></head></html>');
+    if (mode === 'notrack') return r.end('<!doctype html><html><head></head></html>');
+    if (mode === 'loop') { r.writeHead(302, { Location: '/again' }); return r.end(); }
+    r.writeHead(503); r.end('down');
+  });
+  await new Promise(r => site.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${site.address().port}/`;
+  const check = () => monitor.checkSite('x.test', { allowPrivate: true, url });
+  try {
+    let c = await check();
+    assert.equal(c.ok, true); assert.equal(c.status, 200); assert.deepEqual(c.warnings, []);
+    mode = 'notrack'; c = await check();
+    assert.equal(c.ok, true); assert.equal(c.warnings[0].reason, 'no_tracking');
+    mode = '503'; c = await check();
+    assert.equal(c.ok, false); assert.equal(c.reason, 'http'); assert.equal(c.title, 'Server error 503');
+    mode = 'loop'; c = await check();
+    assert.equal(c.reason, 'redirect');
+    // Without allowPrivate a domain may never lead this server to a private address.
+    c = await monitor.checkSite('x.test', { url });
+    assert.equal(c.ok, false); assert.equal(c.title, 'Domain points to a private address');
+
+    // Down only after two failed checks; the owner hears it once, and again when it is back.
+    const { db, healthInfo } = require('../server');
+    assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'health.com' } })).status, 201);
+    const sent = [];
+    const orig = mailer.send; mailer.send = async m => { sent.push(m); return 'log'; };
+    try {
+      const t0 = Date.now(), opts = n => ({ now: t0 + n * 300_000, checkOpts: { allowPrivate: true, url } });
+      mode = 'ok';  assert.equal((await runHealth('health.com', opts(0))).status, 'up');
+      mode = '503'; assert.equal((await runHealth('health.com', opts(1))).status, 'up');     // one blip
+      assert.equal(sent.length, 0);
+      const down = await runHealth('health.com', opts(2));
+      assert.equal(down.status, 'down');
+      assert.equal(sent.length, 1);
+      assert.match(sent[0].subject, /health\.com is down: Server error 503/);
+      assert.equal((await runHealth('health.com', opts(3))).status, 'down');
+      assert.equal(sent.length, 1);                                                          // no repeat
+      mode = 'ok'; const up = await runHealth('health.com', opts(4));
+      assert.equal(up.status, 'up');
+      assert.equal(sent.length, 2);
+      assert.match(sent[1].subject, /back up/);
+      assert.match(sent[1].text, /down for about 10 minutes/);
+      assert.equal(up.incidents.length, 1);
+      assert.equal(up.incidents[0].title, 'Server error 503');
+      assert.equal(up.incidents[0].ended - up.incidents[0].started, 600_000);
+      const api = await req('/api/health?site=health.com', { cookie: alice });
+      assert.equal(api.data.status, 'up');
+      assert.equal(api.data.risk_available, false);
+      assert.equal((await req('/api/health?site=health.com', { cookie: await carolCookie() })).status, 404);
+    } finally { mailer.send = orig; }
+    await req('/api/sites?domain=health.com', { method: 'DELETE', cookie: alice });
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM incidents WHERE domain = 'health.com'").get().n, 0);
+  } finally { site.close(); }
+
+  // A stopped server, a missing domain, SSL problems.
+  const closed = http.createServer(); await new Promise(r => closed.listen(0, '127.0.0.1', r));
+  const port = closed.address().port; closed.close();
+  assert.equal((await monitor.checkSite('x.test', { allowPrivate: true, url: `http://127.0.0.1:${port}/` })).reason, 'refused');
+  assert.equal((await monitor.checkSite('no-such-host.invalid')).reason, 'dns');
+  assert.equal(monitor.explainError({ code: 'CERT_HAS_EXPIRED' }, 'a.com').title, 'SSL certificate has expired');
+  assert.equal(monitor.explainError({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' }, 'a.com').reason, 'ssl');
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:127.0.0.1']) {
+    assert.equal(monitor.isPrivate(ip), true, ip);
+  }
+  for (const ip of ['8.8.8.8', '164.92.86.35', '2606:4700::1111']) assert.equal(monitor.isPrivate(ip), false, ip);
 });
 
 let carol;

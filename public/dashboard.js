@@ -552,6 +552,93 @@
       list.appendChild(more);
     }
   }
+  // ---------- AI visibility ----------
+  const changeTag = c => {
+    if (c == null) return el('span', 'ai-change new', 'new');
+    if (!c) return el('span', 'ai-change', 'no change');
+    return el('span', 'ai-change ' + (c > 0 ? 'up' : 'down'), (c > 0 ? '▲ ' : '▼ ') + Math.abs(c) + '%');
+  };
+  function aiList(title, rows, key, unit, empty) {
+    const box = el('div', 'ai-list');
+    box.appendChild(el('h3', null, title));
+    if (!rows.length) { box.appendChild(el('p', 'muted small', empty)); return box; }
+    const max = rows[0][key] || 1;
+    for (const r of rows.slice(0, 6)) {
+      const row = el('div', 'row static');
+      const fill = el('span', 'fill'); fill.style.width = (r[key] / max) * 100 + '%';
+      const cols = el('span', 'cols'); cols.appendChild(el('span', null, fmtNum(r[key])));
+      row.append(fill, el('span', 'name', r.label), cols);
+      row.title = `${r.label}: ${fmtNum(r[key])} ${unit}`;
+      box.appendChild(row);
+    }
+    return box;
+  }
+  function renderAi(d) {
+    const ai = d.ai, body = $('ai-body'); body.textContent = '';
+    if (!ai) return;
+    if (!ai.visitors && !ai.reads) {
+      body.appendChild(el('div', 'empty', 'No AI activity in this period yet. When ChatGPT, Perplexity, Gemini or Claude send people here, or their crawlers read your pages, it shows up here.'));
+      return;
+    }
+    // Headline numbers
+    const tiles = el('div', 'ai-tiles');
+    const tile = (label, value, change, sub) => {
+      const t = el('div', 'ai-tile');
+      t.append(el('div', 'ai-label', label), el('div', 'ai-value', value));
+      const foot = el('div', 'ai-foot'); if (change !== undefined) foot.appendChild(changeTag(change));
+      if (sub) foot.appendChild(el('span', 'muted', sub));
+      t.appendChild(foot); return t;
+    };
+    const unread = ai.pages.filter(p => p.reads && !p.visitors).length;
+    tiles.append(
+      tile('Visitors from AI assistants', fmtNum(ai.visitors), ai.changes.visitors, ai.share ? `${ai.share}% of all visitors` : ''),
+      tile('Page reads by AI crawlers', fmtNum(ai.reads), ai.changes.reads),
+      tile('Pages AI has read', fmtNum(ai.pages.filter(p => p.reads).length), undefined, unread ? `${unread} send no visitors yet` : ''),
+    );
+    body.appendChild(tiles);
+
+    // One line in plain words
+    const topBot = ai.crawlers[0], topAsst = ai.assistants[0];
+    const lines = [];
+    if (topAsst) lines.push(`${topAsst.label} sends you the most AI visitors (${fmtNum(topAsst.visitors)}).`);
+    if (topBot) lines.push(`${topBot.label} reads your pages the most (${fmtNum(topBot.visits)} times).`);
+    if (unread) lines.push(`${unread} page${unread === 1 ? ' is' : 's are'} read by AI but no one has come from AI to ${unread === 1 ? 'it' : 'them'} yet.`);
+    if (lines.length) body.appendChild(el('p', 'ai-insight', lines.join(' ')));
+
+    const cols = el('div', 'ai-cols');
+    cols.append(
+      aiList('Assistants sending visitors', ai.assistants, 'visitors', 'visitors', 'No visitors from AI assistants yet.'),
+      aiList('AI crawlers reading your site', ai.crawlers, 'visits', 'page reads', 'No AI crawlers have run your pages yet.'),
+    );
+    body.appendChild(cols);
+
+    // Pages: read by AI vs visitors from AI
+    if (ai.pages.length) {
+      const table = el('table', 'ai-pages');
+      const head = el('tr');
+      head.append(el('th', null, 'Page'), el('th', 'num', 'AI reads'), el('th', 'num', 'Visitors from AI'), el('th', null, ''));
+      const thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
+      const tb = el('tbody');
+      const open = state.expanded.ai_pages;
+      for (const p of ai.pages.slice(0, open ? 50 : 8)) {
+        const tr = el('tr');
+        const status = p.reads && p.visitors ? ['good', 'Working'] : p.reads ? ['wait', 'Read, no visitors yet'] : ['good', 'Getting AI visitors'];
+        const tag = el('span', 'ai-status ' + status[0], status[1]);
+        const name = el('td', 'page'); name.appendChild(el('span', null, p.label)); name.title = p.label;
+        const st = el('td'); st.appendChild(tag);
+        tr.append(name, el('td', 'num', fmtNum(p.reads)), el('td', 'num', fmtNum(p.visitors)), st);
+        tb.appendChild(tr);
+      }
+      table.appendChild(tb);
+      body.appendChild(table);
+      if (ai.pages.length > 8) {
+        const more = el('button', 'ghost more', open ? 'Show less' : `Show all ${ai.pages.length}`); more.type = 'button';
+        more.addEventListener('click', () => { state.expanded.ai_pages = !open; renderAi(d); });
+        body.appendChild(more);
+      }
+    }
+  }
+
   // ---------- Bots ----------
   // Bots have no visits to filter by, so their rows are plain lines, not filter buttons.
   const BOT_KEYS = { bots_list: 'list', bot_kinds: 'kinds', bot_pages: 'pages' };
@@ -808,6 +895,7 @@
       $('stats').classList.remove('loading');
       setLive(d.realtime);
       renderBotsPill(d.bots);
+      renderAi(d);
       if (state.tv && !document.body.classList.contains('tv')) setTv(true);
       pollLive();
       $('site-status').textContent = d.pageviews || Object.keys(state.filters).length ? ''
@@ -909,10 +997,97 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !SHARE && state.site) loadAlert(); });
   $('tg-unlink').addEventListener('click', () => api('/api/telegram', { method: 'DELETE' }).then(loadAlert));
 
+  // ---------- Site health (owner) ----------
+  const ago = ms => {
+    const m = Math.round((Date.now() - ms) / 60_000);
+    return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+  };
+  const fmtWhen = ms => { const d = new Date(ms); return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const fmtLen = ms => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+  const ICON = { ok: '✓', bad: '✕', warn: '!', off: '–' };
+  function renderHealth(h) {
+    const r = h.result;
+    const pill = $('health-pill');
+    pill.classList.remove('hidden', 'up', 'warn', 'down');
+    pill.classList.add(h.status === 'unknown' ? 'up' : h.status);
+    $('health-pill-text').textContent = h.status === 'down' ? 'Site down' : h.status === 'warn'
+      ? `${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}` : h.status === 'up' ? 'Site up' : 'Checking…';
+    $('health-checked').textContent = h.checked_at ? 'Checked ' + ago(h.checked_at) + ' · every 5 min' : '';
+
+    const st = $('health-status'); st.textContent = '';
+    st.className = 'health-status ' + h.status;
+    const big = el('div', 'health-big');
+    if (!r) big.append(el('span', 'health-icon', '…'), el('div', null, 'Checking your site…'));
+    else {
+      const text = el('div');
+      if (r.ok) {
+        text.append(el('b', null, h.status === 'warn' ? 'Site is up, with something to fix' : 'All good. Your site is up.'),
+          el('p', null, `Home page answered in ${fmtNum(r.ms)} ms` + (h.since ? `, up since ${fmtWhen(h.since)}.` : '.')));
+      } else {
+        text.append(el('b', null, (h.status === 'down' ? 'Site is down: ' : 'Problem: ') + r.title), el('p', null, r.detail));
+        if (h.status !== 'down') text.appendChild(el('p', 'muted small', 'Seen once. If the next check fails too, we call it down and alert you.'));
+        else if (h.since) text.appendChild(el('p', 'muted small', `Down since ${fmtWhen(h.since)} (${fmtLen(Date.now() - h.since)}).`));
+      }
+      big.append(el('span', 'health-icon', r.ok ? (h.status === 'warn' ? '!' : '✓') : '✕'), text);
+    }
+    st.appendChild(big);
+    if (r && r.ok) for (const w of r.warnings) {
+      const wb = el('div', 'health-warning'); wb.append(el('b', null, w.title), el('span', null, ' ' + w.detail)); st.appendChild(wb);
+    }
+
+    // What was checked, one tile each.
+    const box = $('health-checks'); box.textContent = '';
+    if (!r) return;
+    const reach = ['dns', 'refused', 'timeout', 'error'].includes(r.reason);
+    const days = r.sslExpires ? Math.floor((r.sslExpires - Date.now()) / 864e5) : null;
+    const ssl = r.reason === 'ssl' ? ['bad', r.title] : days == null ? ['off', reach ? 'Not checked' : 'No HTTPS certificate seen']
+      : days <= 14 ? ['warn', `Expires in ${Math.max(0, days)} days`] : ['ok', `Valid, ${days} days left`];
+    const risk = h.risk;
+    const safe = risk && risk.checked ? (risk.threats.length ? ['bad', 'Flagged: ' + risk.threats.join(', ')] : ['ok', 'Not on Google\'s danger list'])
+      : ['off', h.risk_available ? 'Not checked yet' : 'Needs a Google Web Risk key'];
+    const tracking = !r.ok ? ['off', 'Not checked'] : r.warnings.some(w => w.reason === 'no_tracking') ? ['warn', 'Not found on home page'] : ['ok', 'Found'];
+    const speed = !r.ok || !r.ms ? ['off', 'Not checked'] : r.ms > 5000 ? ['warn', (r.ms / 1000).toFixed(1) + ' s, slow'] : r.ms > 2000 ? ['warn', fmtNum(r.ms) + ' ms'] : ['ok', fmtNum(r.ms) + ' ms'];
+    const tiles = [
+      ['Domain & server', reach ? ['bad', r.title] : ['ok', 'Reachable']],
+      ['SSL certificate', ssl],
+      ['Home page', ['http', 'redirect'].includes(r.reason) ? ['bad', r.title] : reach ? ['off', 'Not checked'] : ['ok', `Loads (${r.status || 200})`]],
+      ['Google safety (red screen)', safe],
+      ['Response time', speed],
+      ['Tracking code', tracking],
+    ];
+    for (const [label, [state_, text]] of tiles) {
+      const t = el('div', 'health-tile ' + state_);
+      t.append(el('span', 'health-mark', ICON[state_]), el('div', 'health-label', label), el('div', 'health-value', text));
+      box.appendChild(t);
+    }
+
+    const inc = $('health-incidents'); inc.textContent = '';
+    if (h.incidents.length) {
+      inc.appendChild(el('h3', null, 'Recent problems'));
+      for (const i of h.incidents) {
+        const row = el('div', 'incident');
+        row.append(el('span', 'when', fmtWhen(i.started) + (i.ended ? ` · ${fmtLen(i.ended - i.started)}` : ' · ongoing')), el('span', null, i.title));
+        row.title = i.detail;
+        inc.appendChild(row);
+      }
+    }
+  }
+  const loadHealth = () => { const site = state.site; return api('/api/health?site=' + encodeURIComponent(site))
+    .then(h => { if (site === state.site) renderHealth(h); }).catch(() => {}); };
+  $('health-check').addEventListener('click', () => {
+    const b = $('health-check'); b.disabled = true; b.textContent = 'Checking…';
+    api('/api/health', { method: 'POST', body: JSON.stringify({ site: state.site }) }).then(renderHealth).catch(() => {})
+      .finally(() => { b.disabled = false; b.textContent = 'Check now'; });
+  });
+  setInterval(() => { if (!SHARE && state.site && !document.hidden) loadHealth(); }, 60_000);
+
   function loadOwnerCards() {
     if (SHARE || !state.site) return;
     $('alert-msg').textContent = '';
     api('/api/share?site=' + encodeURIComponent(state.site)).then(renderShare).catch(() => {});
+    $('health-pill').classList.add('hidden');
+    renderHealth({ status: 'unknown', result: null, incidents: [] });
+    loadHealth();
     loadAlert();
   }
 
