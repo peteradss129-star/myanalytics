@@ -8,7 +8,9 @@
   function send(name, props) {
     if (/^localhost$|^127\.|^0\.0\.0\.0$/.test(location.hostname) && !s.hasAttribute('data-allow-local')) return;
     if (localStorage.getItem('analytics_ignore') === 'true') return;
-    var body = JSON.stringify({ n: name, u: location.href, d: domain, r: document.referrer || null, p: props || null });
+    // w: the browser is driven by automation (Selenium, Playwright...), counted as a bot.
+    var body = JSON.stringify({ n: name, u: location.href, d: domain, r: document.referrer || null, p: props || null,
+      w: navigator.webdriver ? 1 : undefined });
     if (navigator.sendBeacon) {
       navigator.sendBeacon(endpoint, new Blob([body], { type: 'text/plain' }));
     } else {

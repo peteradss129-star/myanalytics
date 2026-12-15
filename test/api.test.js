@@ -12,7 +12,7 @@ process.env.ADMIN_EMAIL = 'owner@example.com';
 process.env.BASE_URL = 'https://stats.example.com';
 
 const mailer = require('../mailer');
-const { resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
+const { detectBot, resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
 let base;
 
 before(() => new Promise(r => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r(); })));
@@ -32,9 +32,9 @@ async function req(p, { method = 'GET', body, cookie, origin } = {}) {
   return { status: r.status, data, cookie: sc && sc.split(';')[0], location: r.headers.get('location') };
 }
 
-const event = (domain, n = 'pageview', { path = '/', r = null, ua = UA, p = null } = {}) =>
+const event = (domain, n = 'pageview', { path = '/', r = null, ua = UA, p = null, w } = {}) =>
   fetch(base + '/e', { method: 'POST', headers: { 'User-Agent': ua, 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ n, u: `https://${domain}${path}`, d: domain, r, p }) }).then(x => ({ status: x.status }));
+    body: JSON.stringify({ n, u: `https://${domain}${path}`, d: domain, r, p, w }) }).then(x => ({ status: x.status }));
 
 test('normalizes domains', () => {
   assert.equal(normalizeDomain('https://www.Example.com/path?x=1'), 'example.com');
@@ -119,6 +119,52 @@ test('users add sites, collect events and see only their own stats', async () =>
   assert.equal(s.data.pageviews, 1);
   assert.equal(s.data.visitors, 1);
   assert.deepEqual(s.data.goals, [{ label: 'Signup', visitors: 1, events: 1, cr: 100 }]);
+});
+
+test('recognises bots by user agent', () => {
+  const g = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Googlebot/2.1; +http://www.google.com/bot.html) Chrome/120 Safari/537.36';
+  assert.deepEqual(detectBot(g), { name: 'Googlebot', kind: 'Search' });
+  assert.deepEqual(detectBot('Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)'), { name: 'GPTBot', kind: 'AI' });
+  assert.deepEqual(detectBot('facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)'), { name: 'Facebook preview', kind: 'Social' });
+  assert.deepEqual(detectBot('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/120.0 Safari/537.36'), { name: 'Headless browser', kind: 'Automation' });
+  assert.deepEqual(detectBot('python-requests/2.31'), { name: 'Script', kind: 'Automation' });
+  assert.deepEqual(detectBot('FooCrawler/1.0'), { name: 'Other bot', kind: 'Other' });
+  assert.deepEqual(detectBot(''), { name: 'Unknown bot', kind: 'Other' });
+  assert.deepEqual(detectBot(UA, true), { name: 'Automated browser', kind: 'Automation' });
+  // People, including a phone brand that ends in "bot".
+  assert.equal(detectBot(UA), null);
+  assert.equal(detectBot('Mozilla/5.0 (Linux; Android 12; Cubot P40) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36'), null);
+});
+
+test('bots are counted apart and never as visitors', async () => {
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'bot-test.com' } })).status, 201);
+  const g = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+  await event('bot-test.com', 'pageview', { path: '/' });
+  await event('bot-test.com', 'pageview', { path: '/', ua: g });
+  await event('bot-test.com', 'pageview', { path: '/blog', ua: g });
+  await event('bot-test.com', 'pageview', { path: '/blog', ua: 'GPTBot/1.2' });
+  await event('bot-test.com', 'Signup', { ua: g });                     // bot goals are not counted
+  await event('bot-test.com', 'pageview', { path: '/pricing', w: 1 });  // automated browser
+  const s = (await req('/api/stats?site=bot-test.com', { cookie: alice })).data;
+  assert.equal(s.visitors, 1);
+  assert.equal(s.pageviews, 1);
+  assert.deepEqual(s.goals, []);
+  assert.equal(s.bots.total, 4);
+  assert.equal(s.bots.realtime, 4);
+  assert.equal(s.bots.change, null);
+  assert.deepEqual(s.bots.list, [
+    { label: 'Googlebot', kind: 'Search', visits: 2 },
+    { label: 'Automated browser', kind: 'Automation', visits: 1 },
+    { label: 'GPTBot', kind: 'AI', visits: 1 },
+  ]);
+  assert.deepEqual(s.bots.kinds, [{ label: 'Search', visits: 2 }, { label: 'AI', visits: 1 }, { label: 'Automation', visits: 1 }]);
+  assert.deepEqual(s.bots.pages, [{ label: '/blog', visits: 2 }, { label: '/', visits: 1 }, { label: '/pricing', visits: 1 }]);
+  // Bots on a site nobody added are still refused.
+  assert.equal((await event('nobody-added-this.com', 'pageview', { ua: g })).status, 403);
+  // Removing the site removes its bot counts too.
+  assert.equal((await req('/api/sites?domain=bot-test.com', { method: 'DELETE', cookie: alice })).status, 200);
+  const { db } = require('../server');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM bots WHERE domain = 'bot-test.com'").get().n, 0);
 });
 
 test('breakdowns, entry/exit pages, filters and comparison', async () => {

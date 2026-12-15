@@ -506,6 +506,7 @@
       tools.append(el('span', 'muted', 'Property'), sel);
       list.appendChild(tools);
     }
+    if (BOT_KEYS[key]) return renderBots(panel, list, key, d);
     const rows = d[key] || [];
     if (!rows.length) { list.appendChild(el('div', 'empty', EMPTY[key] || 'No data for this period')); return; }
 
@@ -545,6 +546,47 @@
       list.appendChild(more);
     }
   }
+  // ---------- Bots ----------
+  // Bots have no visits to filter by, so their rows are plain lines, not filter buttons.
+  const BOT_KEYS = { bots_list: 'list', bot_kinds: 'kinds', bot_pages: 'pages' };
+  const BOT_KIND_INFO = {
+    Search: 'Search engines', AI: 'AI crawlers & assistants', Social: 'Link previews', SEO: 'SEO tools',
+    Monitoring: 'Speed & uptime checks', Automation: 'Scripts & automated browsers', Other: 'Other bots',
+  };
+  function renderBots(panel, list, key, d) {
+    const rows = (d.bots && d.bots[BOT_KEYS[key]]) || [];
+    if (!rows.length) {
+      list.appendChild(el('div', 'empty', 'No bots ran your pages in this period.'));
+      return;
+    }
+    const head = el('div', 'list-head');
+    const hc = el('span', 'cols'); hc.appendChild(el('span', null, 'Visits'));
+    head.append(el('span', null, { bots_list: 'Bot', bot_kinds: 'Type', bot_pages: 'Page' }[key]), hc);
+    list.appendChild(head);
+    const open = state.expanded[key];
+    const max = rows[0].visits || 1;
+    rows.slice(0, open ? 50 : 8).forEach(r => {
+      const row = el('div', 'row static');
+      const fill = el('span', 'fill'); fill.style.width = (r.visits / max) * 100 + '%';
+      const name = el('span', 'name');
+      name.appendChild(el('span', null, key === 'bot_kinds' ? BOT_KIND_INFO[r.label] || r.label : r.label));
+      if (r.kind) name.appendChild(el('span', 'kind-tag', r.kind));
+      const cols = el('span', 'cols'); cols.appendChild(el('span', null, fmtNum(r.visits)));
+      row.append(fill, name, cols);
+      list.appendChild(row);
+    });
+    if (rows.length > 8) {
+      const more = el('button', 'ghost more', open ? 'Show less' : `Show all ${rows.length}`); more.type = 'button';
+      more.addEventListener('click', () => { state.expanded[key] = !open; renderPanel(panel, d); });
+      list.appendChild(more);
+    }
+  }
+  function renderBotsPill(b) {
+    $('bots-total').textContent = fmtNum(b.total);
+    $('bots-live').textContent = fmtNum(b.realtime);
+    $('bots-live-wrap').classList.toggle('hidden', !b.realtime);
+  }
+
   document.querySelectorAll('.panel').forEach(panel => {
     panel.querySelectorAll('.tabs button').forEach(t => t.addEventListener('click', () => {
       state.tabs[panel.dataset.panel] = t.dataset.key;
@@ -567,6 +609,7 @@
       if (my !== seq) return;
       $('stats').classList.remove('loading');
       $('realtime').textContent = d.realtime;
+      renderBotsPill(d.bots);
       $('site-status').textContent = d.pageviews || Object.keys(state.filters).length ? ''
         : 'No pageviews in this period yet. Add the tracking code, then open your site.';
       renderKpis(d);

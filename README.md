@@ -89,7 +89,7 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 - Country, region aur city: free **DB-IP City Lite** database se ([CC BY 4.0](https://db-ip.com)). Server ise apne aap download karta hai (~60 MB download, disk par ~125 MB, RAM ~200 MB) aur har mahine update karta hai. Kam RAM wale server par `GEOIP_EDITION=country` se sirf country wala chhota database use hota hai. Band karne ke liye `GEOIP=0`.
 - World map: [Natural Earth](https://www.naturalearthdata.com) (public domain) ke 1:110m countries, Equal Earth projection mein. Dobara banane ke liye `tools/build-world.js` dekhiye.
 - Script `/js/s.js` par aur events `/e` par jaate hain. Ye naam ad blockers ki lists mein nahi hote. Purane `/script.js` aur `/api/event` bhi chalte rehte hain.
-- Bots (User-Agent dekh kar) gine nahi jaate.
+- Bots visitors me nahi gine jaate. Unhe alag table me rakha jata hai aur dashboard par "bots" pill aur Bots panel me naam aur type (Search, AI, Social, SEO, Monitoring, Automation) ke saath dikhaya jata hai. Sirf wahi bots dikhte hain jo page ka JavaScript chalate hain. IP ya visitor ID save nahi hoti.
 
 ## DigitalOcean par deploy karna
 

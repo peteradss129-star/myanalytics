@@ -93,6 +93,17 @@ db.exec(`
     expires INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_resets_user ON resets(user_id);
+  -- Bots are kept apart from people so they never change visitor numbers.
+  -- Only the bot's name is stored: no IP, no visitor id.
+  CREATE TABLE IF NOT EXISTS bots (
+    id INTEGER PRIMARY KEY,
+    ts INTEGER NOT NULL,
+    domain TEXT NOT NULL,
+    bot TEXT NOT NULL,            -- e.g. 'Googlebot', 'GPTBot', 'Other bot'
+    kind TEXT NOT NULL,           -- Search, AI, Social, SEO, Monitoring, Automation, Other
+    pathname TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_bots_domain_ts ON bots(domain, ts);
 `);
 
 // Columns added after the first release.
@@ -172,7 +183,50 @@ function parseUA(ua = '') {
   return { browser, os, device };
 }
 
-const BOT_RE = /bot|crawl|spider|slurp|headless|lighthouse|preview|curl|wget|python-requests/i;
+// Known bots by user agent: [pattern, name, kind]. First match wins, so specific names
+// come before the generic catch-all.
+const BOTS = [
+  // AI crawlers and assistants
+  [/GPTBot/i, 'GPTBot', 'AI'], [/ChatGPT-User/i, 'ChatGPT', 'AI'], [/OAI-SearchBot/i, 'OpenAI Search', 'AI'],
+  [/ClaudeBot|Claude-User|Claude-SearchBot|anthropic-ai/i, 'ClaudeBot', 'AI'],
+  [/PerplexityBot|Perplexity-User/i, 'PerplexityBot', 'AI'], [/Bytespider/i, 'Bytespider', 'AI'],
+  [/CCBot/i, 'Common Crawl', 'AI'], [/Amazonbot/i, 'Amazonbot', 'AI'],
+  [/meta-externalagent|meta-externalfetcher/i, 'Meta AI', 'AI'], [/cohere-ai/i, 'Cohere', 'AI'],
+  [/MistralAI-User/i, 'Mistral', 'AI'], [/YouBot/i, 'YouBot', 'AI'], [/Diffbot/i, 'Diffbot', 'AI'],
+  // Search engines
+  [/Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Mediapartners-Google|GoogleOther/i, 'Googlebot', 'Search'],
+  [/bingbot|BingPreview|adidxbot/i, 'Bingbot', 'Search'], [/DuckDuckBot|DuckAssistBot/i, 'DuckDuckBot', 'Search'],
+  [/YandexBot|YandexRenderResourcesBot|YandexMobileBot/i, 'YandexBot', 'Search'], [/Baiduspider/i, 'Baiduspider', 'Search'],
+  [/Applebot/i, 'Applebot', 'Search'], [/Slurp/i, 'Yahoo! Slurp', 'Search'], [/PetalBot/i, 'PetalBot', 'Search'],
+  [/SeznamBot/i, 'SeznamBot', 'Search'], [/Yeti\//, 'Naver', 'Search'], [/Sogou/i, 'Sogou', 'Search'],
+  // Link previews
+  [/facebookexternalhit|facebookcatalog/i, 'Facebook preview', 'Social'], [/Twitterbot/i, 'Twitterbot', 'Social'],
+  [/LinkedInBot/i, 'LinkedInBot', 'Social'], [/Slackbot|Slack-ImgProxy/i, 'Slackbot', 'Social'],
+  [/Discordbot/i, 'Discordbot', 'Social'], [/TelegramBot/i, 'TelegramBot', 'Social'], [/^WhatsApp\//, 'WhatsApp preview', 'Social'],
+  [/Pinterestbot/i, 'Pinterestbot', 'Social'], [/redditbot/i, 'Redditbot', 'Social'], [/SkypeUriPreview/i, 'Skype preview', 'Social'],
+  // SEO tools
+  [/AhrefsBot|AhrefsSiteAudit/i, 'AhrefsBot', 'SEO'], [/SemrushBot|SiteAuditBot/i, 'SemrushBot', 'SEO'],
+  [/MJ12bot/i, 'Majestic', 'SEO'], [/DotBot/i, 'Moz DotBot', 'SEO'], [/rogerbot/i, 'Moz Rogerbot', 'SEO'],
+  [/Screaming Frog/i, 'Screaming Frog', 'SEO'], [/BLEXBot/i, 'BLEXBot', 'SEO'], [/SerpstatBot/i, 'SerpstatBot', 'SEO'],
+  [/DataForSeoBot/i, 'DataForSeoBot', 'SEO'],
+  // Speed and uptime checks
+  [/Lighthouse|PageSpeed/i, 'Lighthouse', 'Monitoring'], [/GTmetrix/i, 'GTmetrix', 'Monitoring'],
+  [/Pingdom/i, 'Pingdom', 'Monitoring'], [/UptimeRobot/i, 'UptimeRobot', 'Monitoring'],
+  [/StatusCake/i, 'StatusCake', 'Monitoring'], [/Site24x7/i, 'Site24x7', 'Monitoring'],
+  // Scripts and automated browsers
+  [/HeadlessChrome|PhantomJS|puppeteer|playwright|selenium/i, 'Headless browser', 'Automation'],
+  [/^curl\/|^Wget\/|python-requests|python-urllib|aiohttp|Go-http-client|axios\/|node-fetch|undici|okhttp|^Java\/|Apache-HttpClient|libwww-perl|Scrapy/i,
+    'Script', 'Automation'],
+  // Anything else that calls itself a bot. "Cubot" is a phone brand, not a bot.
+  [/(?<!cu)bot\b|bot\/|crawl|spider|scrape|preview/i, 'Other bot', 'Other'],
+];
+function detectBot(ua, automated) {
+  if (!ua) return { name: 'Unknown bot', kind: 'Other' };
+  for (const [re, name, kind] of BOTS) if (re.test(ua)) return { name, kind };
+  // The tracker reports navigator.webdriver: a browser run by Selenium, Playwright or similar.
+  if (automated) return { name: 'Automated browser', kind: 'Automation' };
+  return null;
+}
 
 function clientIp(req) {
   if (TRUST_PROXY) {
@@ -501,6 +555,7 @@ async function handleDeleteAccount(req, res, user) {
   try {
     for (const { domain } of db.prepare('SELECT domain FROM sites WHERE user_id = ?').all(user.id)) {
       db.prepare('DELETE FROM events WHERE domain = ?').run(domain);
+      db.prepare('DELETE FROM bots WHERE domain = ?').run(domain);
       db.prepare('DELETE FROM funnels WHERE domain = ?').run(domain);
     }
     db.prepare('DELETE FROM sites WHERE user_id = ?').run(user.id);
@@ -542,6 +597,7 @@ function handleDeleteSite(res, user, domain) {
   db.exec('BEGIN');
   try {
     db.prepare('DELETE FROM events WHERE domain = ?').run(domain);
+    db.prepare('DELETE FROM bots WHERE domain = ?').run(domain);
     db.prepare('DELETE FROM funnels WHERE domain = ?').run(domain);
     db.prepare('DELETE FROM sites WHERE domain = ?').run(domain);
     db.exec('COMMIT');
@@ -572,6 +628,7 @@ if (!db.prepare("SELECT 1 FROM meta WHERE key = 'visit_attribution'").get()) {
     INSERT INTO meta(key, value) VALUES ('visit_attribution', '1');`);
 }
 
+const insertBot = db.prepare('INSERT INTO bots(ts, domain, bot, kind, pathname) VALUES (?, ?, ?, ?, ?)');
 const insertEvent = db.prepare(`INSERT INTO events
   (ts, domain, name, pathname, visitor_id, session_id, source, country, browser, os, device,
    utm_medium, utm_campaign, channel, region, city, props)
@@ -598,7 +655,7 @@ async function handleEvent(req, res) {
   let body;
   try { body = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'bad request'); }
   const ua = String(req.headers['user-agent'] || '');
-  if (!ua || BOT_RE.test(ua)) return send(res, 202, 'ok'); // silently drop bots
+  const bot = detectBot(ua, body.w === 1);
 
   const domain = String(body.d || '').toLowerCase().replace(/^www\./, '').slice(0, 253);
   if (!/^[a-z0-9.-]+(:\d+)?$/.test(domain)) return send(res, 400, 'bad domain');
@@ -608,6 +665,11 @@ async function handleEvent(req, res) {
   try { url = new URL(String(body.u || '')); } catch { return send(res, 400, 'bad url'); }
   const name = String(body.n || 'pageview').slice(0, 120);
   const pathname = (url.pathname || '/').slice(0, 2000);
+  if (bot) {
+    // Counted on their own, never as visitors. A bot's page loads are its visits.
+    if (name === 'pageview') insertBot.run(Date.now(), domain, bot.name, bot.kind, pathname);
+    return send(res, 202, 'ok');
+  }
   const referrer = body.r ? String(body.r).slice(0, 2000) : '';
 
   const now = Date.now();
@@ -823,6 +885,22 @@ function stats(domain, q) {
       FROM events, json_each(events.props) AS j WHERE ${w.sql} AND props IS NOT NULL AND j.key = ?
       GROUP BY j.value ORDER BY visitors DESC, label LIMIT 50`).all(...w.params, propKey) : [];
 
+  // Bots: the date range applies, visitor filters do not (bots have no visits to filter).
+  const botQ = (sql, a = start, b = end) => db.prepare(sql).all(domain, a, b);
+  const botTotal = (a, b) => botQ('SELECT COUNT(*) AS n FROM bots WHERE domain = ? AND ts >= ? AND ts <= ?', a, b)[0].n;
+  const botsNow = botTotal(start, end);
+  const bots = {
+    total: botsNow,
+    change: change(botsNow, botTotal(start - days * DAY, start - 1)),
+    realtime: botTotal(Date.now() - 5 * 60_000, Date.now()),
+    list: botQ(`SELECT bot AS label, kind, COUNT(*) AS visits FROM bots WHERE domain = ? AND ts >= ? AND ts <= ?
+      GROUP BY bot, kind ORDER BY visits DESC, label LIMIT 50`),
+    kinds: botQ(`SELECT kind AS label, COUNT(*) AS visits FROM bots WHERE domain = ? AND ts >= ? AND ts <= ?
+      GROUP BY kind ORDER BY visits DESC, label`),
+    pages: botQ(`SELECT pathname AS label, COUNT(*) AS visits FROM bots WHERE domain = ? AND ts >= ? AND ts <= ?
+      GROUP BY pathname ORDER BY visits DESC, label LIMIT 50`),
+  };
+
   let funnelOut = null;
   if (funnel) {
     const f = db.prepare('SELECT id, name, steps FROM funnels WHERE id = ? AND domain = ?').get(funnel, domain);
@@ -846,6 +924,7 @@ function stats(domain, q) {
     goals,
     prop_keys: propKeys, prop: propKey, props: propValues,
     funnel: funnelOut,
+    bots,
   };
 }
 
@@ -1018,4 +1097,4 @@ if (require.main === module) {
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };
+module.exports = { server, db, parseUA, detectBot, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };

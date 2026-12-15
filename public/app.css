@@ -97,6 +97,10 @@ button.danger:not(.ghost) { background: var(--bad); border-color: var(--bad); co
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 0 var(--good); animation: pulse 2s infinite; }
 @keyframes pulse { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+.bots-pill { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+.bots-pill:hover { color: var(--text); border-color: var(--muted); }
+.bots-pill b { color: var(--text); font-variant-numeric: tabular-nums; }
+.bots-pill svg { flex: none; }
 
 .dates { display: flex; align-items: center; gap: 6px; }
 .picker { position: relative; }
@@ -185,6 +189,12 @@ main.loading { opacity: .55; }
 .panel-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .panel-tools select { padding-top: 5px; padding-bottom: 5px; }
 .row.static { cursor: default; }
+.row.static:hover .fill { background: var(--wash); }
+.panel-title { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.panel-title h2 { margin: 0; }
+.panel-title p { margin: 0; font-size: 13px; }
+.bots-panel { scroll-margin-top: 16px; }
+.kind-tag { flex: none; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; line-height: 18px; }
 .step-num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--raise); border: 1px solid var(--line); font-size: 12px; font-weight: 700; flex: none; }
 .funnel .drop { color: var(--muted); font-size: 12.5px; padding: 2px 0 2px 42px; }
 .funnel-summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 12px 10px 0; border-top: 1px solid var(--line); }
