@@ -835,6 +835,220 @@
     }
   }
 
+  // ---------- Real-user speed ----------
+  // Google's Core Web Vitals: [good up to, needs work up to]. Gauges run to 1.5x the "poor" line.
+  const VITALS = {
+    lcp: { name: 'Loading', what: 'Main content shows', lim: [2500, 4000] },
+    inp: { name: 'Responsiveness', what: 'Reacts to taps and clicks', lim: [200, 500] },
+    cls: { name: 'Visual stability', what: "Page doesn't jump around", lim: [0.1, 0.25] },
+    fcp: { name: 'First paint', what: 'Something appears', lim: [1800, 3000] },
+    ttfb: { name: 'Server response', what: 'Server starts answering', lim: [800, 1800] },
+  };
+  const RATING = { good: ['✓', 'Good'], ni: ['!', 'Needs work'], poor: ['✕', 'Poor'] };
+  const fmtVital = (k, v) => v == null ? '–' : k === 'cls' ? v.toFixed(2) : v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(1)} s`;
+  const ratingTag = (r, text) => {
+    const t = el('span', 'rate ' + (r || 'none'));
+    t.append(el('i', null, r ? RATING[r][0] : '–'), el('span', null, text || (r ? RATING[r][1] : 'No data')));
+    return t;
+  };
+
+  // Half-circle gauge: three bands (good, needs work, poor); the needle sits at the 75th percentile.
+  function gauge(k, m) {
+    const lim = VITALS[k].lim, max = lim[1] * 1.5;
+    const W = 180, cx = 90, cy = 92, r = 72;
+    const pt = (v, rad = r) => { const a = Math.PI * (1 - Math.min(Math.max(v, 0), max) / max); return [cx + rad * Math.cos(a), cy - rad * Math.sin(a)]; };
+    const arc = (a, b) => { const [x1, y1] = pt(a), [x2, y2] = pt(b); return `M${x1.toFixed(1)} ${y1.toFixed(1)}A${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`; };
+    const s = svg('svg', { viewBox: `0 0 ${W} 104`, class: 'gauge', 'aria-hidden': 'true' });
+    const gap = max * 0.012;
+    [['good', 0, lim[0] - gap], ['ni', lim[0] + gap, lim[1] - gap], ['poor', lim[1] + gap, max]].forEach(([cls, a, b]) => {
+      s.appendChild(svg('path', { d: arc(a, b), class: 'g-band ' + cls + (m.rating === cls ? ' on' : '') }));
+    });
+    if (m.p75 != null) {
+      const [x, y] = pt(m.p75, r - 16);
+      s.appendChild(svg('line', { x1: cx, y1: cy, x2: x.toFixed(1), y2: y.toFixed(1), class: 'g-needle' }));
+      s.appendChild(svg('circle', { cx, cy, r: 5, class: 'g-hub' }));
+    }
+    return s;
+  }
+
+  function renderSpeed(d) {
+    const sp = d.speed, body = $('speed-body'); body.textContent = '';
+    if (!sp || !sp.n) {
+      body.appendChild(el('div', 'empty', 'No speed data yet. Speed is measured in your visitors\' own browsers by the tracking script, so it shows up as soon as people open your pages.'));
+      return;
+    }
+    // Verdict in plain words
+    const fails = ['lcp', 'inp', 'cls'].filter(k => sp[k].rating && sp[k].rating !== 'good');
+    const v = el('div', 'speed-verdict ' + (sp.passes ? 'good' : sp.passes === false ? 'poor' : 'none'));
+    v.append(el('span', 'sv-icon', sp.passes ? '✓' : '✕'),
+      el('div', null, sp.passes ? 'Your site passes Google\'s Core Web Vitals for real visitors.'
+        : `Needs work: ${fails.map(k => VITALS[k].name.toLowerCase()).join(' and ')} ${fails.length > 1 ? 'are' : 'is'} below Google's bar. Google uses this for ranking.`));
+    v.appendChild(el('span', 'muted small sv-n', `${fmtNum(sp.n)} page load${sp.n === 1 ? '' : 's'} · 75th percentile`));
+    body.appendChild(v);
+
+    const row = el('div', 'gauges');
+    for (const k of ['lcp', 'inp', 'cls']) {
+      const m = sp[k], c = el('div', 'gauge-card');
+      c.append(el('div', 'g-name', VITALS[k].name), el('div', 'muted small', VITALS[k].what));
+      const wrap = el('div', 'g-wrap'); wrap.appendChild(gauge(k, m));
+      wrap.appendChild(el('div', 'g-value', fmtVital(k, m.p75)));
+      c.appendChild(wrap);
+      c.appendChild(ratingTag(m.rating, m.n ? null : k === 'inp' ? 'No taps or clicks yet' : 'No data'));
+      if (m.n) {
+        const bar = el('div', 'dist');
+        for (const r of ['good', 'ni', 'poor']) if (m.dist[r]) { const seg = el('span', 'seg ' + r); seg.style.flexGrow = m.dist[r]; seg.title = `${m.dist[r]}% ${RATING[r][1].toLowerCase()}`; bar.appendChild(seg); }
+        c.appendChild(bar);
+        c.appendChild(el('div', 'dist-text muted small', `${m.dist.good}% good · ${m.dist.ni}% needs work · ${m.dist.poor}% poor`));
+      }
+      c.title = `${k.toUpperCase()}: good up to ${fmtVital(k, VITALS[k].lim[0])}, poor above ${fmtVital(k, VITALS[k].lim[1])}`;
+      row.appendChild(c);
+    }
+    body.appendChild(row);
+
+    // Smaller numbers and the device split
+    const extra = el('div', 'speed-extra');
+    for (const k of ['fcp', 'ttfb']) {
+      const it = el('span', 'speed-chip'); it.append(el('span', 'muted', VITALS[k].name), el('b', null, fmtVital(k, sp[k].p75)), ratingTag(sp[k].rating));
+      extra.appendChild(it);
+    }
+    for (const dv of sp.devices) {
+      const it = el('span', 'speed-chip'); it.append(el('span', 'muted', `${dv.label} loading`), el('b', null, fmtVital('lcp', dv.lcp.p75)), ratingTag(dv.lcp.rating));
+      it.title = `${fmtNum(dv.n)} page loads on ${dv.label}`;
+      extra.appendChild(it);
+    }
+    body.appendChild(extra);
+
+    // Pages, worst first
+    if (sp.pages.length) {
+      body.appendChild(el('h3', 'sub-h', 'Pages, slowest first'));
+      const table = el('table', 'ai-pages speed-pages');
+      const head = el('tr');
+      head.append(el('th', null, 'Page'), el('th', 'num', 'Loads'), el('th', null, 'Loading'), el('th', null, 'Responsiveness'), el('th', null, 'Stability'));
+      const thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
+      const tb = el('tbody'), open = state.expanded.speed_pages;
+      for (const p of sp.pages.slice(0, open ? 30 : 6)) {
+        const tr = el('tr');
+        const name = el('td', 'page'); name.appendChild(el('span', null, p.label)); name.title = p.label;
+        tr.append(name, el('td', 'num', fmtNum(p.n)));
+        for (const k of ['lcp', 'inp', 'cls']) { const td = el('td'); td.appendChild(ratingTag(p[k].rating, fmtVital(k, p[k].p75))); tr.appendChild(td); }
+        tb.appendChild(tr);
+      }
+      table.appendChild(tb); body.appendChild(table);
+      if (sp.pages.length > 6) {
+        const more = el('button', 'ghost more', open ? 'Show less' : `Show all ${sp.pages.length}`); more.type = 'button';
+        more.addEventListener('click', () => { state.expanded.speed_pages = !open; renderSpeed(d); });
+        body.appendChild(more);
+      }
+    }
+  }
+
+  // ---------- Rage and dead clicks ----------
+  function renderFrustration(d) {
+    const f = d.frustration, body = $('frust-body'); body.textContent = '';
+    if (!f) return;
+    if (!f.rage.clicks && !f.dead.clicks) {
+      body.appendChild(el('div', 'empty', 'Nobody got stuck in this period. When people click the same spot again and again, or click something that does nothing, it shows up here.'));
+      return;
+    }
+    const tiles = el('div', 'frust-tiles');
+    const tile = (cls, label, n, sub) => { const t = el('div', 'frust-tile ' + cls); t.append(el('div', 'frust-label', label), el('div', 'frust-n', fmtNum(n)), el('div', 'muted small', sub)); return t; };
+    tiles.append(
+      tile('rage', 'Rage clicks', f.rage.clicks, `by ${fmtNum(f.rage.visitors)} ${f.rage.visitors === 1 ? 'person' : 'people'}`),
+      tile('dead', 'Dead clicks', f.dead.clicks, `by ${fmtNum(f.dead.visitors)} ${f.dead.visitors === 1 ? 'person' : 'people'}`),
+      tile('', 'Visitors who got stuck', f.visitors, f.share ? `${f.share}% of all visitors` : ''),
+    );
+    body.appendChild(tiles);
+    body.appendChild(el('h3', 'sub-h', 'Problem spots'));
+    const list = el('div', 'spots'), open = state.expanded.spots;
+    for (const sp of f.spots.slice(0, open ? 30 : 6)) {
+      const r = el('div', 'spot ' + sp.kind);
+      const tag = el('span', 'spot-kind ' + sp.kind, sp.kind === 'rage' ? 'Rage' : 'Dead');
+      const main = el('div', 'spot-main');
+      const what = el('div', 'spot-what');
+      if (sp.label) what.appendChild(el('b', null, `“${sp.label}”`));
+      what.appendChild(el('code', null, sp.selector));
+      main.append(what, el('div', 'muted small', `${sp.page} · ${sp.kind === 'rage' ? 'clicked again and again: slow, broken or confusing' : 'looks clickable but nothing happens'}`));
+      const n = el('div', 'spot-n'); n.append(el('b', null, fmtNum(sp.visitors)), el('span', 'muted small', sp.visitors === 1 ? 'person' : 'people'));
+      r.append(tag, main, n);
+      r.title = `${fmtNum(sp.clicks)} ${sp.kind} clicks, last ${agoText(sp.last)}`;
+      list.appendChild(r);
+    }
+    body.appendChild(list);
+    if (f.spots.length > 6) {
+      const more = el('button', 'ghost more', open ? 'Show less' : `Show all ${f.spots.length}`); more.type = 'button';
+      more.addEventListener('click', () => { state.expanded.spots = !open; renderFrustration(d); });
+      body.appendChild(more);
+    }
+  }
+
+  // ---------- QR codes and short links ----------
+  const shortUrl = code => `${location.origin}/go/${code}`;
+  const fileSlug = v => String(v).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'qr';
+  function download(name, blob) {
+    const a = el('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  // Print-ready PNG: the code, the link's name and its short address under it.
+  function downloadPng(link) {
+    const m = window.QR.qrMatrix(shortUrl(link.code)), n = m.length;
+    const W = 1200, pad = 80, cell = Math.floor((W - pad * 2) / n), qr = cell * n, off = (W - qr) / 2;
+    const c = document.createElement('canvas'); c.width = W; c.height = W + 150;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#000';
+    m.forEach((row, y) => row.forEach((on, x) => { if (on) g.fillRect(off + x * cell, off + y * cell, cell, cell); }));
+    g.textAlign = 'center';
+    g.font = '600 52px system-ui, sans-serif'; g.fillText(link.name, W / 2, W + 30);
+    g.fillStyle = '#555'; g.font = '34px system-ui, sans-serif'; g.fillText(shortUrl(link.code).replace(/^https?:\/\//, ''), W / 2, W + 90);
+    c.toBlob(b => download(`qr-${fileSlug(link.name)}.png`, b), 'image/png');
+  }
+  function renderLinks(links) {
+    const box = $('links'); box.textContent = '';
+    if (!links.length) { box.appendChild(el('p', 'muted small', 'No links yet. Create one above: you get a short link and a QR code to print.')); return; }
+    for (const l of links) {
+      const item = el('div', 'link-item');
+      const img = el('img', 'link-qr'); img.alt = `QR code for ${l.name}`; img.width = 84; img.height = 84;
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(window.QR.qrSvg(shortUrl(l.code)));
+      const main = el('div', 'link-main');
+      main.appendChild(el('b', null, l.name));
+      const sh = el('div', 'link-short'); sh.appendChild(el('code', null, shortUrl(l.code).replace(/^https?:\/\//, '')));
+      const copy = el('button', 'ghost small-btn', 'Copy'); copy.type = 'button';
+      copy.addEventListener('click', () => navigator.clipboard.writeText(shortUrl(l.code)).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1500); }));
+      sh.appendChild(copy); main.appendChild(sh);
+      let dest = l.url; try { const u = new URL(l.url); dest = u.host + u.pathname; } catch {}
+      main.appendChild(el('div', 'muted small link-dest', '→ ' + dest));
+      const stats = el('div', 'link-stats');
+      for (const [n, label] of [[l.scans, 'scans & clicks'], [l.scans_week, 'this week'], [l.visitors, 'visitors'], [l.converted, 'did a goal']]) {
+        const s = el('div'); s.append(el('b', null, fmtNum(n)), el('span', null, label)); stats.appendChild(s);
+      }
+      const acts = el('div', 'link-actions');
+      const png = el('button', 'ghost small-btn', 'Download PNG'); png.type = 'button'; png.addEventListener('click', () => downloadPng(l));
+      const svgB = el('button', 'ghost small-btn', 'SVG'); svgB.type = 'button';
+      svgB.addEventListener('click', () => download(`qr-${fileSlug(l.name)}.svg`, new Blob([window.QR.qrSvg(shortUrl(l.code))], { type: 'image/svg+xml' })));
+      const del = el('button', 'ghost small-btn danger', 'Delete'); del.type = 'button';
+      del.addEventListener('click', () => {
+        if (!confirm(`Delete "${l.name}"? Its QR code will stop working.`)) return;
+        api('/api/links?id=' + l.id, { method: 'DELETE' }).then(r => renderLinks(r.links)).catch(() => {});
+      });
+      acts.append(png, svgB, del);
+      item.append(img, main, stats, acts);
+      box.appendChild(item);
+    }
+  }
+  const loadLinks = () => {
+    const site = state.site;
+    $('link-url').value = ''; $('link-url').placeholder = `https://${site}/`;
+    return api('/api/links?site=' + encodeURIComponent(site)).then(r => { if (site === state.site) renderLinks(r.links); }).catch(() => {});
+  };
+  $('link-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const b = $('link-form').querySelector('button'); b.disabled = true; $('link-error').textContent = '';
+    api('/api/links', { method: 'POST', body: JSON.stringify({ site: state.site, name: $('link-name').value, url: $('link-url').value, use: $('link-use').value }) })
+      .then(r => { $('link-name').value = ''; $('link-url').value = ''; renderLinks(r.links); })
+      .catch(err => { $('link-error').textContent = err.message || 'Could not create the link.'; })
+      .finally(() => { b.disabled = false; });
+  });
+
   // ---------- Bots ----------
   // Bots have no visits to filter by, so their rows are plain lines, not filter buttons.
   const BOT_KEYS = { bots_list: 'list', bot_kinds: 'kinds', bot_pages: 'pages' };
@@ -1093,6 +1307,8 @@
       setLive(d.realtime);
       renderBotsPill(d.bots);
       renderAi(d);
+      renderSpeed(d);
+      renderFrustration(d);
       if (state.tv && !document.body.classList.contains('tv')) setTv(true);
       pollLive();
       $('site-status').textContent = d.pageviews || Object.keys(state.filters).length ? ''
@@ -1330,6 +1546,7 @@ app.use((req, res, next) => {
     renderHealth({ status: 'unknown', result: null, incidents: [] });
     loadHealth();
     loadAlert();
+    loadLinks();
   }
 
   if (SHARE) {

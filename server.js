@@ -140,6 +140,47 @@ db.exec(`
     result TEXT NOT NULL,
     checked_at INTEGER NOT NULL
   );
+  -- Real-user speed: Core Web Vitals of one page load (ms; cls is unitless).
+  CREATE TABLE IF NOT EXISTS vitals (
+    id INTEGER PRIMARY KEY,
+    ts INTEGER NOT NULL,
+    domain TEXT NOT NULL,
+    pathname TEXT NOT NULL,
+    device TEXT,
+    lcp REAL, cls REAL, inp REAL, fcp REAL, ttfb REAL
+  );
+  CREATE INDEX IF NOT EXISTS idx_vitals_domain_ts ON vitals(domain, ts);
+  -- Frustration: rage clicks (3 fast clicks on one spot) and dead clicks (nothing happened).
+  CREATE TABLE IF NOT EXISTS clicks (
+    id INTEGER PRIMARY KEY,
+    ts INTEGER NOT NULL,
+    domain TEXT NOT NULL,
+    pathname TEXT NOT NULL,
+    kind TEXT NOT NULL,           -- rage, dead
+    selector TEXT NOT NULL,
+    label TEXT,
+    device TEXT,
+    visitor_id TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_clicks_domain_ts ON clicks(domain, ts);
+  -- Short links and their QR codes: /go/<code> redirects to the page with UTM tags.
+  CREATE TABLE IF NOT EXISTS links (
+    id INTEGER PRIMARY KEY,
+    domain TEXT NOT NULL REFERENCES sites(domain) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,            -- final address, UTM tags included
+    campaign TEXT NOT NULL,
+    created INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS link_hits (
+    id INTEGER PRIMARY KEY,
+    link_id INTEGER NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+    ts INTEGER NOT NULL,
+    device TEXT,
+    country TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_link_hits ON link_hits(link_id, ts);
   -- AI crawlers that stopped coming: the last visit we already told the owner about.
   CREATE TABLE IF NOT EXISTS ai_gone (
     domain TEXT NOT NULL REFERENCES sites(domain) ON DELETE CASCADE,
@@ -620,6 +661,8 @@ async function handleDeleteAccount(req, res, user) {
     for (const { domain } of db.prepare('SELECT domain FROM sites WHERE user_id = ?').all(user.id)) {
       db.prepare('DELETE FROM events WHERE domain = ?').run(domain);
       db.prepare('DELETE FROM bots WHERE domain = ?').run(domain);
+      db.prepare('DELETE FROM vitals WHERE domain = ?').run(domain);
+      db.prepare('DELETE FROM clicks WHERE domain = ?').run(domain);
       db.prepare('DELETE FROM funnels WHERE domain = ?').run(domain);
     }
     db.prepare('DELETE FROM sites WHERE user_id = ?').run(user.id);
@@ -662,6 +705,8 @@ function handleDeleteSite(res, user, domain) {
   try {
     db.prepare('DELETE FROM events WHERE domain = ?').run(domain);
     db.prepare('DELETE FROM bots WHERE domain = ?').run(domain);
+    db.prepare('DELETE FROM vitals WHERE domain = ?').run(domain);
+    db.prepare('DELETE FROM clicks WHERE domain = ?').run(domain);
     db.prepare('DELETE FROM funnels WHERE domain = ?').run(domain);
     db.prepare('DELETE FROM sites WHERE domain = ?').run(domain);
     db.exec('COMMIT');
@@ -694,6 +739,8 @@ if (!db.prepare("SELECT 1 FROM meta WHERE key = 'visit_attribution'").get()) {
 
 const insertBot = db.prepare('INSERT INTO bots(ts, domain, bot, kind, pathname, via) VALUES (?, ?, ?, ?, ?, ?)');
 // The same crawler hit reported by both the server snippet and the script counts once.
+const insertVital = db.prepare('INSERT INTO vitals(ts, domain, pathname, device, lcp, cls, inp, fcp, ttfb) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+const insertClick = db.prepare('INSERT INTO clicks(ts, domain, pathname, kind, selector, label, device, visitor_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
 const recentBot = db.prepare('SELECT 1 FROM bots WHERE domain = ? AND bot = ? AND pathname = ? AND ts >= ? LIMIT 1');
 const ASSET_RE = /\.(css|js|mjs|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|eot|mp4|webm|mp3|pdf|zip|xml|txt|json)$/i;
 const insertEvent = db.prepare(`INSERT INTO events
@@ -748,6 +795,21 @@ async function handleEvent(req, res) {
   const now = Date.now();
   const visitorId = crypto.createHash('sha256')
     .update(dailySalt() + domain + clientIp(req) + ua).digest('hex').slice(0, 32);
+  // Built-in measurements from the script: stored on their own, never as events or visits.
+  if (name.startsWith('$')) {
+    const device = parseUA(ua).device;
+    if (name === '$vitals') {
+      const v = body.v && typeof body.v === 'object' ? body.v : {};
+      const num = (x, max) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= max ? x : null;
+      const row = [num(v.lcp, 120_000), num(v.cls, 20), num(v.inp, 60_000), num(v.fcp, 120_000), num(v.ttfb, 120_000)];
+      if (row.some(x => x !== null)) insertVital.run(now, domain, pathname, device, ...row);
+    } else if (name === '$rage' || name === '$dead') {
+      const c = body.c && typeof body.c === 'object' ? body.c : {};
+      const sel = String(c.s || '').slice(0, 200) || 'unknown element';
+      insertClick.run(now, domain, pathname, name.slice(1), sel, String(c.t || '').slice(0, 80) || null, device, visitorId);
+    }
+    return send(res, 202, 'ok');
+  }
   const utm = k => (url.searchParams.get(k) || '').trim().slice(0, 100) || null;
   const visit = sessionFor(visitorId, now, () => {
     const source = sourceFrom(url, referrer, domain);
@@ -808,6 +870,112 @@ async function checkAiGone(domain, now = Date.now()) {
     'This usually means robots.txt or a firewall (for example Cloudflare "Block AI bots") now keeps it out. If you want AI assistants to recommend you, let it back in.'];
   await notifyOwner(domain, `🤖 ${domain}: ${names} stopped reading your site`, lines, `${BASE_URL}/?site=${encodeURIComponent(domain)}#ai`);
   return gone.map(g => g.bot);
+}
+
+// ---------- Real-user speed ----------
+// Google's Core Web Vitals limits: [good up to, needs work up to]; above is poor.
+const VITALS = { lcp: [2500, 4000], inp: [200, 500], cls: [0.1, 0.25], fcp: [1800, 3000], ttfb: [800, 1800] };
+const rateVital = (k, x) => x == null ? null : x <= VITALS[k][0] ? 'good' : x <= VITALS[k][1] ? 'ni' : 'poor';
+// 75th percentile, the number Google uses: 3 of 4 page loads are at least this fast.
+function p75(values) {
+  const a = values.filter(x => x != null).sort((x, y) => x - y);
+  if (!a.length) return null;
+  return a[Math.max(0, Math.ceil(a.length * 0.75) - 1)];
+}
+function vitalSummary(rows) {
+  const out = { n: rows.length };
+  for (const k of Object.keys(VITALS)) {
+    const vals = rows.map(r => r[k]).filter(x => x != null);
+    const v = p75(vals);
+    const dist = { good: 0, ni: 0, poor: 0 };
+    for (const x of vals) dist[rateVital(k, x)]++;
+    const pct = n => vals.length ? Math.round((n / vals.length) * 100) : 0;
+    out[k] = { p75: v == null ? null : k === 'cls' ? Math.round(v * 100) / 100 : Math.round(v), rating: rateVital(k, v), n: vals.length,
+      dist: { good: pct(dist.good), ni: pct(dist.ni), poor: pct(dist.poor) } };
+  }
+  return out;
+}
+function speedStats(domain, start, end) {
+  const rows = db.prepare(`SELECT pathname, device, lcp, cls, inp, fcp, ttfb FROM vitals WHERE domain = ? AND ts >= ? AND ts <= ?
+    ORDER BY ts DESC LIMIT 50000`).all(domain, start, end);
+  const all = vitalSummary(rows);
+  const group = key => {
+    const m = new Map();
+    for (const r of rows) { const g = r[key] || 'Unknown'; if (!m.has(g)) m.set(g, []); m.get(g).push(r); }
+    return [...m].map(([label, list]) => ({ label, ...vitalSummary(list) }));
+  };
+  const severity = { poor: 2, ni: 1, good: 0 };
+  const worst = p => Math.max(...['lcp', 'inp', 'cls'].map(k => p[k].rating ? severity[p[k].rating] : -1));
+  const pages = group('pathname').sort((a, b) => worst(b) - worst(a) || (b.lcp.p75 || 0) - (a.lcp.p75 || 0) || b.n - a.n).slice(0, 30);
+  const devices = group('device').sort((a, b) => b.n - a.n);
+  const core = ['lcp', 'inp', 'cls'].filter(k => all[k].rating);
+  return { ...all, passes: core.length ? core.every(k => all[k].rating === 'good') : null, devices, pages };
+}
+
+// ---------- Rage and dead clicks ----------
+function clickStats(domain, start, end, visitors) {
+  const q = sql => db.prepare(sql).all(domain, start, end);
+  const kinds = { rage: { clicks: 0, visitors: 0 }, dead: { clicks: 0, visitors: 0 } };
+  for (const r of q(`SELECT kind, COUNT(*) AS n, COUNT(DISTINCT visitor_id) AS v FROM clicks
+      WHERE domain = ? AND ts >= ? AND ts <= ? GROUP BY kind`)) if (kinds[r.kind]) kinds[r.kind] = { clicks: r.n, visitors: r.v };
+  const people = q('SELECT COUNT(DISTINCT visitor_id) AS n FROM clicks WHERE domain = ? AND ts >= ? AND ts <= ?')[0].n;
+  return {
+    ...kinds,
+    visitors: people,
+    share: visitors ? Math.round((people / visitors) * 1000) / 10 : 0,   // % of all visitors who got stuck
+    spots: q(`SELECT kind, pathname AS page, selector, MAX(label) AS label, COUNT(*) AS clicks, COUNT(DISTINCT visitor_id) AS visitors,
+        MAX(ts) AS last FROM clicks WHERE domain = ? AND ts >= ? AND ts <= ?
+        GROUP BY kind, pathname, selector ORDER BY visitors DESC, clicks DESC LIMIT 30`),
+    pages: q(`SELECT pathname AS label, SUM(kind = 'rage') AS rage, SUM(kind = 'dead') AS dead, COUNT(DISTINCT visitor_id) AS visitors
+        FROM clicks WHERE domain = ? AND ts >= ? AND ts <= ? GROUP BY pathname ORDER BY visitors DESC, label LIMIT 20`),
+  };
+}
+
+// ---------- Short links and QR codes ----------
+const LINK_CODE_RE = /^[A-Za-z0-9]{6}$/;
+const LINK_USES = {   // where the link will be used -> utm_source, utm_medium
+  qr: ['qr', 'print'], whatsapp: ['whatsapp', 'social'], instagram: ['instagram', 'social'], facebook: ['facebook', 'social'],
+  youtube: ['youtube', 'social'], sms: ['sms', 'sms'], email: ['newsletter', 'email'], other: ['link', 'referral'],
+};
+const slug = v => String(v).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'link';
+function newLinkCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  for (;;) {
+    const bytes = crypto.randomBytes(6);
+    const code = [...bytes].map(b => A[b % A.length]).join('');
+    if (!db.prepare('SELECT 1 FROM links WHERE code = ?').get(code)) return code;
+  }
+}
+function linkList(domain) {
+  const weekAgo = Date.now() - 7 * DAY;
+  return db.prepare(`SELECT id, code, name, url, campaign, created,
+      (SELECT COUNT(*) FROM link_hits h WHERE h.link_id = l.id) AS scans,
+      (SELECT COUNT(*) FROM link_hits h WHERE h.link_id = l.id AND h.ts >= ?) AS scans_week,
+      (SELECT COUNT(DISTINCT visitor_id) FROM events e WHERE e.domain = l.domain AND e.utm_campaign = l.campaign) AS visitors,
+      (SELECT COUNT(DISTINCT visitor_id) FROM events e WHERE e.domain = l.domain AND e.utm_campaign = l.campaign AND e.name != 'pageview') AS converted
+    FROM links l WHERE domain = ? ORDER BY created DESC`).all(weekAgo, domain);
+}
+// The link must lead to the site itself (or a subdomain), so /go/ can't be used to send people elsewhere.
+async function handleCreateLink(req, res, user) {
+  const b = (await readJson(req)) || {};
+  const domain = String(b.site || '').toLowerCase();
+  if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+  const name = String(b.name || '').trim().slice(0, 80);
+  if (!name) return json(res, 400, { error: 'Give the link a name, like "Shop poster".' });
+  let url;
+  try { url = new URL(String(b.url || '').trim() || `https://${domain}/`); } catch { return json(res, 400, { error: 'That page address is not valid.' }); }
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+  if (!/^https?:$/.test(url.protocol) || (host !== domain && !host.endsWith('.' + domain))) {
+    return json(res, 400, { error: `The page must be on ${domain}.` });
+  }
+  if (db.prepare('SELECT COUNT(*) AS n FROM links WHERE domain = ?').get(domain).n >= 200) return json(res, 400, { error: 'This site already has 200 links.' });
+  const [source, medium] = LINK_USES[b.use] || LINK_USES.qr;
+  const campaign = slug(name);
+  url.searchParams.set('utm_source', source); url.searchParams.set('utm_medium', medium); url.searchParams.set('utm_campaign', campaign);
+  const code = newLinkCode();
+  db.prepare('INSERT INTO links(domain, code, name, url, campaign, created) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(domain, code, name, url.href, campaign, Date.now());
+  return json(res, 201, { links: linkList(domain) });
 }
 
 // ---------- Stats ----------
@@ -1056,6 +1224,10 @@ function stats(domain, q) {
   };
   ai.live = ai.crawlers.filter(c => c.purpose === 'live').reduce((n, c) => n + c.visits, 0);
 
+  // Real-user speed and frustration clicks: date range only, like bots.
+  const speed = speedStats(domain, start, end);
+  const frustration = clickStats(domain, start, end, now.visitors);
+
   let funnelOut = null;
   if (funnel) {
     const f = db.prepare('SELECT id, name, steps FROM funnels WHERE id = ? AND domain = ?').get(funnel, domain);
@@ -1081,6 +1253,8 @@ function stats(domain, q) {
     funnel: funnelOut,
     bots,
     ai,
+    speed,
+    frustration,
   };
 }
 
@@ -1338,6 +1512,7 @@ const ASSETS = {
   '/logo.svg': [pub('logo.svg'), 'image/svg+xml'],
   '/world.json': [pub('world.json'), 'application/json'],
   '/landing.css': [pub('landing.css'), 'text/css; charset=utf-8'],
+  '/qr.js': [pub('qr.js'), 'application/javascript; charset=utf-8'],
 };
 // Landing page screenshots (public/img), cached by browsers for a day.
 const IMAGES = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'public', 'img'))
@@ -1358,6 +1533,18 @@ const server = http.createServer(async (req, res) => {
     if (p === '/js/s.js' || p === '/script.js') {
       return send(res, 200, trackerJs, 'application/javascript; charset=utf-8',
         { 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' });
+    }
+    // Short links: count the scan or click (never bots), then go to the page with its UTM tags.
+    if (p.startsWith('/go/') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const code = p.slice(4);
+      const link = LINK_CODE_RE.test(code) ? db.prepare('SELECT id, url FROM links WHERE code = ?').get(code) : null;
+      if (!link) return send(res, 404, 'This link does not exist or was removed.', 'text/plain; charset=utf-8', SECURITY_HEADERS);
+      const ua = String(req.headers['user-agent'] || '');
+      if (req.method === 'GET' && !detectBot(ua)) {
+        db.prepare('INSERT INTO link_hits(link_id, ts, device, country) VALUES (?, ?, ?, ?)').run(link.id, Date.now(), parseUA(ua).device, locationFrom(req).country);
+      }
+      res.writeHead(302, { Location: link.url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      return res.end();
     }
     if (ASSETS[p]) return send(res, 200, ASSETS[p][0], ASSETS[p][1], SECURITY_HEADERS);
     if (IMAGES[p]) return send(res, 200, IMAGES[p], 'image/webp', { ...SECURITY_HEADERS, 'Cache-Control': 'public, max-age=86400' });
@@ -1497,6 +1684,21 @@ const server = http.createServer(async (req, res) => {
           const last = db.prepare('SELECT checked_at FROM monitors WHERE domain = ?').get(domain);
           if (last && Date.now() - last.checked_at < 30_000) return json(res, 200, healthInfo(domain));
           return json(res, 200, await runHealth(domain));
+        }
+      }
+      if (p === '/api/links') {
+        if (req.method === 'GET') {
+          const domain = String(url.searchParams.get('site') || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          return json(res, 200, { links: linkList(domain) });
+        }
+        if (req.method === 'POST') return await handleCreateLink(req, res, user);
+        if (req.method === 'DELETE') {
+          const id = Number(url.searchParams.get('id'));
+          const l = db.prepare('SELECT domain FROM links WHERE id = ?').get(id);
+          if (!l || !ownsSite(user, l.domain)) return json(res, 404, { error: 'Link not found' });
+          db.prepare('DELETE FROM links WHERE id = ?').run(id);
+          return json(res, 200, { links: linkList(l.domain) });
         }
       }
       // Can AI read the site (robots.txt / llms.txt)? POST checks again, at most every 30 s.

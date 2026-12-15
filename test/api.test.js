@@ -277,6 +277,81 @@ test('AI access: reads robots.txt and llms.txt', async () => {
   } finally { site.close(); }
 });
 
+test('real-user speed: Core Web Vitals at the 75th percentile', async () => {
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'fast.com' } })).status, 201);
+  const vital = (path, v, ua = UA) => fetch(base + '/e', { method: 'POST', headers: { 'User-Agent': ua, 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ n: '$vitals', u: `https://fast.com${path}`, d: 'fast.com', v }) }).then(x => x.status);
+  for (const lcp of [1000, 1200, 1400, 5000]) assert.equal(await vital('/', { lcp, cls: 0.01, inp: 80, fcp: 600, ttfb: 200 }), 202);
+  await vital('/slow', { lcp: 6000, cls: 0.3, inp: 700 });
+  await vital('/bad', { lcp: -5, cls: 'x', inp: 1e9 });                                  // nonsense is dropped
+  await vital('/', { lcp: 9000 }, 'GPTBot/1.2');                                         // bots are not measured
+  const { speed, visitors, goals } = (await req('/api/stats?site=fast.com', { cookie: alice })).data;
+  assert.equal(speed.n, 5);
+  assert.equal(speed.lcp.p75, 5000);
+  assert.equal(speed.lcp.rating, 'poor');
+  assert.deepEqual(speed.lcp.dist, { good: 60, ni: 0, poor: 40 });
+  assert.equal(speed.cls.p75, 0.01); assert.equal(speed.cls.rating, 'good');
+  assert.equal(speed.passes, false);
+  assert.equal(speed.pages[0].label, '/slow');
+  assert.equal(speed.devices[0].label, 'Desktop');
+  assert.equal(visitors, 0);                                                             // not visits
+  assert.equal(goals.length, 0);                                                         // not events
+  await req('/api/sites?domain=fast.com', { method: 'DELETE', cookie: alice });
+});
+
+test('rage and dead clicks: stored apart, counted per spot', async () => {
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'rage.com' } })).status, 201);
+  const click = (n, c, ua = UA) => fetch(base + '/e', { method: 'POST', headers: { 'User-Agent': ua, 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ n, u: 'https://rage.com/pricing', d: 'rage.com', c }) }).then(x => x.status);
+  await event('rage.com', 'pageview', { path: '/pricing' });
+  await event('rage.com', 'pageview', { path: '/pricing', ua: UA + ' b' });
+  assert.equal(await click('$rage', { s: 'button.buy', t: 'Buy now' }), 202);
+  assert.equal(await click('$rage', { s: 'button.buy', t: 'Buy now' }, UA + ' b'), 202);
+  assert.equal(await click('$dead', { s: 'div.card > img', t: '' }), 202);
+  const { frustration: f, goals } = (await req('/api/stats?site=rage.com', { cookie: alice })).data;
+  assert.deepEqual(f.rage, { clicks: 2, visitors: 2 });
+  assert.deepEqual(f.dead, { clicks: 1, visitors: 1 });
+  assert.equal(f.visitors, 2); assert.equal(f.share, 100);
+  assert.equal(f.spots[0].selector, 'button.buy'); assert.equal(f.spots[0].label, 'Buy now'); assert.equal(f.spots[0].visitors, 2);
+  assert.deepEqual(f.pages, [{ label: '/pricing', rage: 2, dead: 1, visitors: 2 }]);
+  assert.equal(goals.length, 0);
+  const js = await (await fetch(base + '/js/s.js')).text();
+  assert.match(js, /\$rage/); assert.match(js, /\$dead/); assert.match(js, /\$vitals/);
+  await req('/api/sites?domain=rage.com', { method: 'DELETE', cookie: alice });
+});
+
+test('short links and QR codes: own pages only, scans counted, UTM tags added', async () => {
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'shop.in' } })).status, 201);
+  const make = body => req('/api/links', { method: 'POST', cookie: alice, body: { site: 'shop.in', ...body } });
+  assert.equal((await make({ name: 'x', url: 'https://evil.com/' })).status, 400);       // not an open redirect
+  assert.equal((await make({ name: '', url: 'https://shop.in/' })).status, 400);
+  assert.equal((await req('/api/links', { method: 'POST', cookie: await carolCookie(), body: { site: 'shop.in', name: 'x' } })).status, 404);
+  const r = await make({ name: 'Diwali Poster', url: 'https://www.shop.in/sale', use: 'qr' });
+  assert.equal(r.status, 201);
+  const link = r.data.links[0];
+  assert.match(link.code, /^[A-Za-z0-9]{6}$/);
+  assert.equal(link.url, 'https://www.shop.in/sale?utm_source=qr&utm_medium=print&utm_campaign=diwali-poster');
+  const go = await fetch(base + '/go/' + link.code, { redirect: 'manual', headers: { 'User-Agent': UA } });
+  assert.equal(go.status, 302); assert.equal(go.headers.get('location'), link.url);
+  await fetch(base + '/go/' + link.code, { redirect: 'manual', headers: { 'User-Agent': 'Googlebot/2.1' } });   // not a scan
+  assert.equal((await fetch(base + '/go/zzzzzz', { redirect: 'manual' })).status, 404);
+  await event('shop.in', 'pageview', { path: '/sale?utm_source=qr&utm_medium=print&utm_campaign=diwali-poster' });
+  await event('shop.in', 'Signup', { path: '/sale' });
+  const list = (await req('/api/links?site=shop.in', { cookie: alice })).data.links;
+  assert.equal(list[0].scans, 1); assert.equal(list[0].scans_week, 1);
+  assert.equal(list[0].visitors, 1); assert.equal(list[0].converted, 1);
+  assert.equal((await req('/api/links?id=' + link.id, { method: 'DELETE', cookie: await carolCookie() })).status, 404);
+  assert.equal((await req('/api/links?id=' + link.id, { method: 'DELETE', cookie: alice })).data.links.length, 0);
+  assert.equal((await fetch(base + '/go/' + link.code, { redirect: 'manual' })).status, 404);
+
+  const { qrMatrix, qrSvg } = require('../public/qr.js');
+  const m = qrMatrix('https://stats.example.com/go/' + link.code);
+  assert.equal(m.length, 29);                                   // version 3
+  assert.ok(m[0][0] && m[0][6] && !m[1][1] && m[2][2]);         // finder pattern corner
+  assert.match(qrSvg('hi'), /^<svg[^>]+viewBox="0 0 29 29"/);
+  await req('/api/sites?domain=shop.in', { method: 'DELETE', cookie: alice });
+});
+
 test('site health: explains what is wrong', async () => {
   const monitor = require('../monitor');
   const http = require('node:http');

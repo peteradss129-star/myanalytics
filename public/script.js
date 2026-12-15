@@ -5,12 +5,15 @@
   var domain = (s && s.getAttribute('data-domain')) || location.hostname;
   var last;
 
-  function send(name, props) {
+  // extra: fields for the built-in measurements ($vitals: v, $rage / $dead: c).
+  function send(name, props, extra) {
     if (/^localhost$|^127\.|^0\.0\.0\.0$/.test(location.hostname) && !s.hasAttribute('data-allow-local')) return;
     if (localStorage.getItem('analytics_ignore') === 'true') return;
     // w: the browser is driven by automation (Selenium, Playwright...), counted as a bot.
-    var body = JSON.stringify({ n: name, u: location.href, d: domain, r: document.referrer || null, p: props || null,
-      w: navigator.webdriver ? 1 : undefined });
+    var msg = { n: name, u: location.href, d: domain, r: document.referrer || null, p: props || null,
+      w: navigator.webdriver ? 1 : undefined };
+    for (var k in extra) msg[k] = extra[k];
+    var body = JSON.stringify(msg);
     if (navigator.sendBeacon) {
       navigator.sendBeacon(endpoint, new Blob([body], { type: 'text/plain' }));
     } else {
@@ -60,6 +63,87 @@
     });
   } else {
     pageview();
+  }
+
+  // ---------- Rage clicks and dead clicks ----------
+  // Rage: 3 clicks in under a second on the same spot. Dead: a click on something that looks
+  // clickable (button, pointer cursor) where nothing at all happens within a second.
+  // Only a short description of the element is sent, never what people type.
+  function describe(el) {
+    var target = el.closest('button, [role=button], [role=link], [role=tab], summary, a') || el;
+    var sel = '', node = target;
+    for (var depth = 0; node && node.nodeType === 1 && depth < 3; depth++, node = node.parentElement) {
+      var part = node.tagName.toLowerCase();
+      if (node.id && /^[A-Za-z][\w-]{0,30}$/.test(node.id)) { sel = part + '#' + node.id + (sel ? ' > ' + sel : ''); break; }
+      var cls = [].slice.call(node.classList || []).filter(function (c) { return /^[A-Za-z][\w-]{0,30}$/.test(c) && !/\d{3}/.test(c); }).slice(0, 2);
+      if (cls.length) part += '.' + cls.join('.');
+      sel = part + (sel ? ' > ' + sel : '');
+    }
+    var text = '';
+    if (!target.closest('[data-private], input, textarea, select, [contenteditable]')) {
+      text = (target.getAttribute('aria-label') || target.innerText || target.getAttribute('alt') || target.getAttribute('title') || '')
+        .replace(/\s+/g, ' ').trim().replace(/\S+@\S+/g, '[email]').replace(/\d{4,}/g, '####').slice(0, 60);
+    }
+    return { s: sel.slice(0, 200), t: text };
+  }
+  if (!s || s.getAttribute('data-auto') !== 'off') {
+    var recent = [];
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || t.nodeType !== 1 || !t.closest) return;
+      var now = Date.now();
+      recent = recent.filter(function (c) { return now - c.t < 1000; });
+      recent.push({ t: now, x: e.clientX, y: e.clientY });
+      var near = recent.filter(function (c) { return Math.abs(c.x - e.clientX) < 30 && Math.abs(c.y - e.clientY) < 30; });
+      if (near.length === 3) send('$rage', null, { c: describe(t) });
+
+      // Dead click: watch for any change for one second.
+      if (near.length > 1 || t.closest('a[href], input, textarea, select, label, [contenteditable], video, audio')) return;
+      var looks = t.closest('button, [role=button], summary') || getComputedStyle(t).cursor === 'pointer';
+      if (!looks || !window.MutationObserver) return;
+      var changed = false, href = location.href, y = scrollY;
+      var mo = new MutationObserver(function () { changed = true; });
+      mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      setTimeout(function () {
+        mo.disconnect();
+        if (!changed && location.href === href && scrollY === y && document.visibilityState === 'visible') send('$dead', null, { c: describe(t) });
+      }, 1000);
+    }, true);
+  }
+
+  // ---------- Real-user speed (Core Web Vitals) ----------
+  // Measured in the visitor's own browser for the page they opened, sent once when they leave it.
+  // Turn off with data-speed="off".
+  if ((!s || s.getAttribute('data-speed') !== 'off') && window.PerformanceObserver) {
+    var v = {}, firstUrl = location.href, vSent = false;
+    var watch = function (type, cb, opts) {
+      try {
+        var o = new PerformanceObserver(function (list) { list.getEntries().forEach(cb); });
+        var cfg = { type: type, buffered: true }; for (var k in opts) cfg[k] = opts[k];
+        o.observe(cfg);
+      } catch (err) {}
+    };
+    watch('largest-contentful-paint', function (e) { v.lcp = e.startTime; });
+    watch('paint', function (e) { if (e.name === 'first-contentful-paint') v.fcp = e.startTime; });
+    var cls = 0, win = 0, winStart = 0, winLast = 0;
+    watch('layout-shift', function (e) {
+      if (e.hadRecentInput) return;
+      if (win && e.startTime - winLast < 1000 && e.startTime - winStart < 5000) { win += e.value; winLast = e.startTime; }
+      else { win = e.value; winStart = winLast = e.startTime; }
+      if (win > cls) cls = win;
+      v.cls = cls;
+    });
+    watch('event', function (e) { if (e.interactionId && !(e.duration <= v.inp)) v.inp = e.duration; }, { durationThreshold: 16 });
+    try { var nav = performance.getEntriesByType('navigation')[0]; if (nav && nav.responseStart > 0) v.ttfb = nav.responseStart; } catch (err) {}
+    var flush = function () {
+      if (vSent || (v.lcp == null && v.fcp == null)) return;
+      vSent = true;
+      var out = {};
+      for (var k in v) out[k] = k === 'cls' ? Math.round(v[k] * 1000) / 1000 : Math.round(v[k]);
+      send('$vitals', null, { v: out, u: firstUrl });   // the page that was loaded, even after SPA navigation
+    };
+    addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); });
+    addEventListener('pagehide', flush);
   }
 
   // 404 pages: put the same script tag on your "page not found" page with data-404 added.

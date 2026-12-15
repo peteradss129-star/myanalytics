@@ -183,6 +183,20 @@
         </div>
         <div class="list"></div>
       </section>
+      <section class="card speed-card" id="speed">
+        <div class="panel-title">
+          <h2>Speed for real visitors</h2>
+          <p class="muted">How fast your pages load on your visitors' own phones and laptops.</p>
+        </div>
+        <div id="speed-body"></div>
+      </section>
+      <section class="card frust-card" id="frustration">
+        <div class="panel-title">
+          <h2>Where people get stuck</h2>
+          <p class="muted">Rage clicks and clicks that do nothing.</p>
+        </div>
+        <div id="frust-body"></div>
+      </section>
     </div>
 
     <section class="card setup">
@@ -225,6 +239,27 @@
         <div class="health-checks" id="health-checks"></div>
         <div class="health-incidents" id="health-incidents"></div>
       </section>
+      <section class="card links-card" id="links-card">
+        <h2>QR codes &amp; short links</h2>
+        <p class="muted">Put a QR code on a poster, visiting card or shop counter, or share a short link on WhatsApp. Every scan, visitor and goal is counted.</p>
+        <form class="link-form" id="link-form" novalidate>
+          <input type="text" id="link-name" placeholder="Name, e.g. Shop poster" maxlength="80" aria-label="Link name">
+          <input type="text" id="link-url" placeholder="Page on your site" aria-label="Page the link opens">
+          <select id="link-use" aria-label="Where you will use it">
+            <option value="qr">QR code / print</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="instagram">Instagram</option>
+            <option value="facebook">Facebook</option>
+            <option value="youtube">YouTube</option>
+            <option value="sms">SMS</option>
+            <option value="email">Email</option>
+            <option value="other">Other</option>
+          </select>
+          <button type="submit" class="primary">Create</button>
+        </form>
+        <p class="error" id="link-error" role="alert"></p>
+        <div class="links" id="links"></div>
+      </section>
       <section class="card share-card" id="share-card">
         <h2>Share this dashboard</h2>
         <p class="muted">Send a link to a client or teammate. They see these stats without logging in and can't change anything.</p>
@@ -266,6 +301,7 @@
 </div>
 <datalist id="step-options"></datalist>
 <script src="/account.js"></script>
+<script src="/qr.js"></script>
 <script src="/dashboard.js"></script>
 </body>
 </html>
