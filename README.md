@@ -35,16 +35,6 @@ Key na ho to reset link server log me print hota hai: `docker compose logs analy
 
 Server bot ke messages khud padhta hai (long polling), isliye koi webhook ya extra setup nahi chahiye.
 
-### "Red screen" check setup (optional)
-
-Site health card Google ki "Dangerous site" wali laal screen (phishing/malware warning) bhi pakad sakta hai. Iske liye Google **Web Risk API** key chahiye:
-
-1. [Google Cloud Console](https://console.cloud.google.com) me project banaiye, billing on kijiye, **Web Risk API** enable kijiye.
-2. APIs & Services → Credentials → API key banaiye, use sirf Web Risk API tak restrict kijiye.
-3. Key `.env` me `WEBRISK_API_KEY` me daaliye aur restart kijiye.
-
-Har site hour me ek baar check hoti hai. Bechne wale product me Safe Browsing API nahi, Web Risk hi use kijiye; Google ki terms aur pricing ek baar dekh lijiye. Key na ho to baaki saare checks phir bhi chalte hain.
-
 Tests: `npm test`
 
 ## Website par lagana
@@ -79,7 +69,6 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 | `MAIL_FROM` | Password reset email kis address se jaaye, jaise `no-reply@aapkidomain.com` |
 | `RESEND_API_KEY` / `BREVO_API_KEY` | Email bhejne wali service ki API key (dono me se ek) |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` | Traffic alerts Telegram par bhejne ke liye (optional, upar dekhiye) |
-| `WEBRISK_API_KEY` | Google "Dangerous site" laal screen check ke liye (optional, upar dekhiye) |
 | `HEALTH_CHECKS=0` | Site health checks band (har 5 minute wale) |
 | `BASE_URL` | Email ke links me lagne wala address. Khali ho to `https://DOMAIN` use hota hai |
 | `SITES` | Purane single-user version ke liye. Ye domains bina owner ke register ho jaate hain aur `ADMIN_EMAIL` ko mil jaate hain |
@@ -115,7 +104,7 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 - **Share link**: `/share/<secret>` par bina login read-only dashboard. "New link" purana link band kar deta hai, "Turn off" sab band.
 - **Traffic alerts**: X ya zyada log ek saath online hon to email aur/ya Telegram. Har site ke liye ek ghante me zyada se zyada ek alert.
 - **AI visibility**: kaun se AI assistant (ChatGPT, Perplexity, Claude, Gemini, Copilot) visitors bhej rahe hain, kaun se AI crawler (GPTBot, ClaudeBot…) kaun se page padh rahe hain, aur kaun se page AI padhta hai par wahan se abhi koi nahi aata.
-- **Site health**: har 5 minute har site khol kar dekhta hai. Down hone par wajah bhi batata hai: domain/DNS nahi mila, server band (refused/timeout), SSL expire ya galat (browser ki "not private" laal screen), Google ki "Dangerous site" laal screen (`WEBRISK_API_KEY` chahiye), 5xx/404, Cloudflare 52x, redirect loop. Warnings: SSL 14 din me expire, site slow (>5 s), tracking code gayab. Do baar lagatar fail hone par down maana jata hai (SSL/red screen turant). Owner ko email aur Telegram par down, wapas up, aur SSL expire hone wala hai, sab ki khabar jaati hai. Private/local IPs check nahi kiye jaate.
+- **Site health**: har 5 minute har site khol kar dekhta hai. Down hone par wajah bhi batata hai: domain/DNS nahi mila, server band (refused/timeout), SSL expire ya galat (browser ki "not private" laal screen), 5xx/404, Cloudflare 52x, redirect loop. Warnings: SSL 14 din me expire, site slow (>5 s), tracking code gayab. Do baar lagatar fail hone par down maana jata hai (SSL error turant). Owner ko email aur Telegram par down, wapas up, aur SSL expire hone wala hai, sab ki khabar jaati hai. Private/local IPs check nahi kiye jaate.
 - Bots visitors me nahi gine jaate. Unhe alag table me rakha jata hai aur dashboard par "bots" pill aur Bots panel me naam aur type (Search, AI, Social, SEO, Monitoring, Automation) ke saath dikhaya jata hai. Sirf wahi bots dikhte hain jo page ka JavaScript chalate hain. IP ya visitor ID save nahi hoti.
 
 ## DigitalOcean par deploy karna

@@ -119,12 +119,10 @@ db.exec(`
     domain TEXT PRIMARY KEY REFERENCES sites(domain) ON DELETE CASCADE,
     status TEXT NOT NULL,         -- up, warn, down
     result TEXT NOT NULL,         -- JSON from monitor.checkSite
-    risk TEXT,                    -- JSON from monitor.webRisk
     checked_at INTEGER NOT NULL,
     since INTEGER NOT NULL,       -- when the current status started
     fails INTEGER NOT NULL DEFAULT 0,
     notified INTEGER NOT NULL DEFAULT 0,   -- 1 = owner was told the site is down
-    risk_checked_at INTEGER NOT NULL DEFAULT 0,
     warn_sent_at INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS incidents (
@@ -1117,7 +1115,6 @@ async function onTelegramMessage({ chatId, text }) {
 // Every 5 minutes each site's home page is opened. Two failed checks in a row count as down
 // (one blip is not an outage); the owner hears when it goes down, why, and when it is back.
 const MONITOR_EVERY_MS = 5 * 60_000;
-const RISK_EVERY_MS = 60 * 60_000;
 
 async function notifyOwner(domain, subject, lines, button) {
   const u = db.prepare('SELECT u.email, u.telegram_chat FROM sites s JOIN users u ON u.id = s.user_id WHERE s.domain = ?').get(domain);
@@ -1142,21 +1139,11 @@ function runHealth(domain, opts = {}) {
 async function runHealthOnce(domain, { now = Date.now(), checkOpts = {} } = {}) {
   const prev = db.prepare('SELECT * FROM monitors WHERE domain = ?').get(domain);
   const result = await monitor.checkSite(domain, checkOpts);
-  let risk = prev && prev.risk ? JSON.parse(prev.risk) : null, riskAt = prev ? prev.risk_checked_at : 0;
-  if (monitor.webRiskEnabled() && now - riskAt >= RISK_EVERY_MS) {
-    try { risk = await monitor.webRisk(domain); riskAt = now; } catch (e) { console.error('[health] web risk:', e.message); }
-  }
-  // The red "Dangerous site" screen counts as down: visitors are turned away just the same.
-  if (result.ok && risk && risk.threats && risk.threats.length) {
-    Object.assign(result, { ok: false, reason: 'unsafe', title: 'Google marks this site as dangerous',
-      detail: `Chrome and other browsers show a red "Dangerous site" screen (${risk.threats.join(', ')}). ` +
-        'Visitors are warned away. Clean the site, then ask Google for a review in Search Console → Security issues.' });
-  }
   const fails = result.ok ? 0 : (prev ? prev.fails : 0) + 1;
   const wasDown = prev && prev.status === 'down';
-  // Down only after two failed checks in a row; a red screen, bad SSL or a site's very first
-  // check needs no second look.
-  const confirmed = !result.ok && (fails >= 2 || !prev || ['unsafe', 'ssl'].includes(result.reason));
+  // Down only after two failed checks in a row; bad SSL (the browser's red "not private"
+  // screen) or a site's very first check needs no second look.
+  const confirmed = !result.ok && (fails >= 2 || !prev || result.reason === 'ssl');
   const status = confirmed ? 'down' : !result.ok ? (wasDown ? 'down' : (prev ? prev.status : 'up')) : result.warnings.length ? 'warn' : 'up';
   const since = !prev || (prev.status === 'down') !== (status === 'down') ? now : prev.since;
   let notified = prev ? prev.notified : 0, warnSent = prev ? prev.warn_sent_at : 0;
@@ -1177,11 +1164,11 @@ async function runHealthOnce(domain, { now = Date.now(), checkOpts = {} } = {}) 
     warnSent = now;
     await notifyOwner(domain, `⚠️ ${domain}: ${sslWarn.title}`, [`⚠️ ${domain}: ${sslWarn.title}`, sslWarn.detail], link);
   }
-  db.prepare(`INSERT INTO monitors(domain, status, result, risk, checked_at, since, fails, notified, risk_checked_at, warn_sent_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain) DO UPDATE SET status = excluded.status, result = excluded.result,
-    risk = excluded.risk, checked_at = excluded.checked_at, since = excluded.since, fails = excluded.fails,
-    notified = excluded.notified, risk_checked_at = excluded.risk_checked_at, warn_sent_at = excluded.warn_sent_at`)
-    .run(domain, status, JSON.stringify(result), risk ? JSON.stringify(risk) : null, now, since, fails, notified, riskAt, warnSent);
+  db.prepare(`INSERT INTO monitors(domain, status, result, checked_at, since, fails, notified, warn_sent_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain) DO UPDATE SET status = excluded.status, result = excluded.result,
+    checked_at = excluded.checked_at, since = excluded.since, fails = excluded.fails,
+    notified = excluded.notified, warn_sent_at = excluded.warn_sent_at`)
+    .run(domain, status, JSON.stringify(result), now, since, fails, notified, warnSent);
   return healthInfo(domain);
 }
 
@@ -1192,8 +1179,6 @@ function healthInfo(domain) {
     checked_at: m ? m.checked_at : null,
     since: m ? m.since : null,
     result: m ? JSON.parse(m.result) : null,
-    risk: m && m.risk ? JSON.parse(m.risk) : { checked: false },
-    risk_available: monitor.webRiskEnabled(),
     incidents: db.prepare('SELECT started, ended, title, detail FROM incidents WHERE domain = ? ORDER BY started DESC LIMIT 10').all(domain),
   };
 }

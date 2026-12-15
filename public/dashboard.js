@@ -1042,16 +1042,12 @@
     const days = r.sslExpires ? Math.floor((r.sslExpires - Date.now()) / 864e5) : null;
     const ssl = r.reason === 'ssl' ? ['bad', r.title] : days == null ? ['off', reach ? 'Not checked' : 'No HTTPS certificate seen']
       : days <= 14 ? ['warn', `Expires in ${Math.max(0, days)} days`] : ['ok', `Valid, ${days} days left`];
-    const risk = h.risk;
-    const safe = risk && risk.checked ? (risk.threats.length ? ['bad', 'Flagged: ' + risk.threats.join(', ')] : ['ok', 'Not on Google\'s danger list'])
-      : ['off', h.risk_available ? 'Not checked yet' : 'Needs a Google Web Risk key'];
     const tracking = !r.ok ? ['off', 'Not checked'] : r.warnings.some(w => w.reason === 'no_tracking') ? ['warn', 'Not found on home page'] : ['ok', 'Found'];
     const speed = !r.ok || !r.ms ? ['off', 'Not checked'] : r.ms > 5000 ? ['warn', (r.ms / 1000).toFixed(1) + ' s, slow'] : r.ms > 2000 ? ['warn', fmtNum(r.ms) + ' ms'] : ['ok', fmtNum(r.ms) + ' ms'];
     const tiles = [
       ['Domain & server', reach ? ['bad', r.title] : ['ok', 'Reachable']],
       ['SSL certificate', ssl],
       ['Home page', ['http', 'redirect'].includes(r.reason) ? ['bad', r.title] : reach ? ['off', 'Not checked'] : ['ok', `Loads (${r.status || 200})`]],
-      ['Google safety (red screen)', safe],
       ['Response time', speed],
       ['Tracking code', tracking],
     ];

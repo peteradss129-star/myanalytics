@@ -254,7 +254,6 @@ test('site health: explains what is wrong', async () => {
       assert.equal(up.incidents[0].ended - up.incidents[0].started, 600_000);
       const api = await req('/api/health?site=health.com', { cookie: alice });
       assert.equal(api.data.status, 'up');
-      assert.equal(api.data.risk_available, false);
       assert.equal((await req('/api/health?site=health.com', { cookie: await carolCookie() })).status, 404);
     } finally { mailer.send = orig; }
     await req('/api/sites?domain=health.com', { method: 'DELETE', cookie: alice });

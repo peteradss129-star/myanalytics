@@ -1,7 +1,6 @@
 // Site health checks: is the site up, and if not, what exactly is wrong.
 // Each check opens the home page over HTTPS from this server and turns any failure into
-// a plain reason (DNS, SSL, server error, timeout...). Google Web Risk (optional key)
-// tells us if browsers show the red "Dangerous site" screen.
+// a plain reason (DNS, SSL, server error, timeout...).
 'use strict';
 
 const http = require('node:http');
@@ -12,7 +11,6 @@ const net = require('node:net');
 const TIMEOUT_MS = 15_000;
 const SLOW_MS = 5_000;
 const MAX_BODY = 512 * 1024;
-const WEBRISK_KEY = (process.env.WEBRISK_API_KEY || '').trim();
 
 // Never let a customer's domain point this server at itself or a private network.
 function isPrivate(ip) {
@@ -155,20 +153,4 @@ async function checkSite(domain, { allowPrivate = false, url: start = `https://$
   return { ok: true, status: res.status, ms: res.ms, url, sslExpires, warnings };
 }
 
-// Google Web Risk: is the site on Google's list of dangerous sites (the red browser screen)?
-// Resolves { checked: false } without a key, else { checked: true, threats: [...] }.
-const THREAT_NAMES = { MALWARE: 'malware', SOCIAL_ENGINEERING: 'phishing / deceptive', UNWANTED_SOFTWARE: 'unwanted software',
-  SOCIAL_ENGINEERING_EXTENDED_COVERAGE: 'deceptive content' };
-async function webRisk(domain) {
-  if (!WEBRISK_KEY) return { checked: false };
-  const q = new URLSearchParams();
-  for (const t of ['MALWARE', 'SOCIAL_ENGINEERING', 'UNWANTED_SOFTWARE']) q.append('threatTypes', t);
-  q.set('uri', `https://${domain}/`);
-  q.set('key', WEBRISK_KEY);
-  const r = await fetch(`https://webrisk.googleapis.com/v1/uris:search?${q}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!r.ok) throw new Error(`Web Risk answered ${r.status}`);
-  const d = await r.json();
-  return { checked: true, threats: ((d.threat && d.threat.threatTypes) || []).map(t => THREAT_NAMES[t] || t.toLowerCase()) };
-}
-
-module.exports = { checkSite, webRisk, isPrivate, explainError, explainStatus, webRiskEnabled: () => !!WEBRISK_KEY };
+module.exports = { checkSite, isPrivate, explainError, explainStatus };
