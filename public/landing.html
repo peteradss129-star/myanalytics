@@ -4,33 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{APP_NAME}}: simple, cookie-free website analytics</title>
-<meta name="description" content="See where your visitors come from, what they read and what makes them buy. AI visibility, site health, real-user speed and rage clicks included. No cookies, no cookie banner, a script under 2 KB. Start a {{TRIAL_DAYS}}-day free trial.">
+<meta name="description" content="See where your visitors come from, what they read and what makes them buy. AI visibility, site health, real-user speed and rage clicks included. No cookies, no cookie banner, a script under 3 KB. Start a {{TRIAL_DAYS}}-day free trial.">
 <meta property="og:title" content="{{APP_NAME}}: simple, cookie-free website analytics">
-<meta property="og:description" content="Know your visitors. Not their secrets. Privacy-first analytics with a script under 2 KB.">
+<meta property="og:description" content="Know your visitors. Not their secrets. Privacy-first analytics with a script under 3 KB.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="{{BASE_URL}}/">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/landing.css">
+<link rel="canonical" href="{{BASE_URL}}/">
+<script src="/fx.js" defer></script>
 </head>
 <body class="landing">
-<div class="blob blob-a" aria-hidden="true"></div>
-<div class="blob blob-b" aria-hidden="true"></div>
+<div class="bg" aria-hidden="true"><div class="blob blob-a"></div><div class="blob blob-b"></div></div>
+<div class="spot" aria-hidden="true"></div>
 
-<header class="nav">
-  <a class="brand" href="/"><img src="/logo.svg" alt="" width="30" height="30"><span>{{APP_NAME}}</span></a>
-  <nav class="nav-links" aria-label="Main">
-    <a href="#features">Features</a>
-    <a href="#more">Beyond analytics</a>
-    <a href="#privacy">Privacy</a>
-    <a href="#pricing">Pricing</a>
-    <a href="#faq">FAQ</a>
-  </nav>
-  <div class="nav-cta">
-    <a class="link-quiet" href="/login">Log in</a>
-    <a class="btn btn-primary" href="/signup">Start free trial</a>
-  </div>
-</header>
+{{NAV}}
 
 <main>
   <!-- Hero -->
@@ -40,20 +29,53 @@
     <p class="lede">{{APP_NAME}} shows where your visitors come from, what they read and what makes them buy, and tells you when your site breaks, slows down or confuses people. No cookies, no following people around the web, no cookie banner.</p>
     <div class="hero-cta">
       <a class="btn btn-primary btn-lg" href="/signup">Start your {{TRIAL_DAYS}}-day free trial</a>
-      <a class="btn btn-ghost btn-lg" href="#features">See it in action <span aria-hidden="true">↓</span></a>
+      <a class="btn btn-ghost btn-lg" href="/features">See every feature <span aria-hidden="true">→</span></a>
     </div>
     <p class="fine">No credit card needed · Set up in 2 minutes</p>
 
-    <div class="stage" aria-label="Screenshots of the {{APP_NAME}} dashboard">
-      <img class="shot shot-back only-light" src="/img/map-dark.webp" width="1226" height="728" alt="Dark mode world map of visitors by country">
-      <img class="shot shot-back only-dark" src="/img/map-light.webp" width="1226" height="728" alt="Light mode world map of visitors by country">
-      <img class="shot shot-main only-light" src="/img/overview-light.webp" width="1600" height="537" alt="Dashboard overview: unique visitors, visits, pageviews, bounce rate and visit duration with a chart">
-      <img class="shot shot-main only-dark" src="/img/overview-dark.webp" width="1600" height="537" alt="Dashboard overview in dark mode: unique visitors, visits, pageviews, bounce rate and visit duration with a chart">
-      <div class="phone"><img src="/img/mobile.webp" width="600" height="1169" alt="The dashboard on a phone"></div>
-      <span class="float float-a"><b>&lt; 2 KB</b> script</span>
+    <div class="stage">
+      <div class="demo" id="demo" role="img" aria-label="Animated example of the {{APP_NAME}} dashboard with sample numbers: visitors, a traffic chart, live visitors on a world map and top sources">
+        <div class="demo-bar"><i></i><i></i><i></i><span class="demo-site">yoursite.com</span><span class="demo-tag">Live demo · sample data</span></div>
+        <div class="demo-body">
+          <div class="demo-main">
+            <div class="demo-kpis">
+              <div><span>Visitors</span><b data-count="12480">12,480</b><small class="up">▲ 18%</small></div>
+              <div><span>Pageviews</span><b data-count="38215">38,215</b><small class="up">▲ 24%</small></div>
+              <div><span>Bounce rate</span><b data-count="41" data-suffix="%">41%</b><small class="up">▼ 6%</small></div>
+              <div><span>Visit duration</span><b data-count="194" data-format="dur">3m 14s</b><small class="up">▲ 9%</small></div>
+            </div>
+            <svg class="demo-chart" viewBox="0 0 600 170" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="demo-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+              <g class="demo-grid"><path d="M0 42H600M0 84H600M0 126H600"/></g>
+              <path class="demo-prev" d="M0.0 122.1C10.35 122.1 10.35 114.8 20.7 114.8C31.049999999999997 114.8 31.049999999999997 118.1 41.4 118.1C51.75 118.1 51.75 128.6 62.1 128.6C72.45 128.6 72.45 137.4 82.8 137.4C93.1 137.4 93.1 137.0 103.4 137.0C113.75 137.0 113.75 126.7 124.1 126.7C134.45 126.7 134.45 113.5 144.8 113.5C155.15 113.5 155.15 106.4 165.5 106.4C175.85 106.4 175.85 109.9 186.2 109.9C196.55 109.9 196.55 120.4 206.9 120.4C217.25 120.4 217.25 129.1 227.6 129.1C237.95 129.1 237.95 128.5 248.3 128.5C258.65 128.5 258.65 118.1 269.0 118.1C279.35 118.1 279.35 104.9 289.7 104.9C300.0 104.9 300.0 98.0 310.3 98.0C320.65 98.0 320.65 101.7 331.0 101.7C341.35 101.7 341.35 112.3 351.7 112.3C362.04999999999995 112.3 362.04999999999995 120.8 372.4 120.8C382.75 120.8 382.75 120.0 393.1 120.0C403.45000000000005 120.0 403.45000000000005 109.5 413.8 109.5C424.15 109.5 424.15 96.3 434.5 96.3C444.85 96.3 444.85 89.6 455.2 89.6C465.54999999999995 89.6 465.54999999999995 93.5 475.9 93.5C486.25 93.5 486.25 104.1 496.6 104.1C506.90000000000003 104.1 506.90000000000003 112.5 517.2 112.5C527.55 112.5 527.55 111.5 537.9 111.5C548.25 111.5 548.25 100.8 558.6 100.8C568.95 100.8 568.95 87.7 579.3 87.7C589.65 87.7 589.65 81.2 600.0 81.2"/>
+              <path class="demo-area" d="M0.0 109.6C10.35 109.6 10.35 103.1 20.7 103.1C31.049999999999997 103.1 31.049999999999997 102.0 41.4 102.0C51.75 102.0 51.75 93.1 62.1 93.1C72.45 93.1 72.45 123.4 82.8 123.4C93.1 123.4 93.1 124.3 103.4 124.3C113.75 124.3 113.75 109.6 124.1 109.6C134.45 109.6 134.45 110.7 144.8 110.7C155.15 110.7 155.15 79.3 165.5 79.3C175.85 79.3 175.85 76.1 186.2 76.1C196.55 76.1 196.55 95.6 206.9 95.6C217.25 95.6 217.25 90.6 227.6 90.6C237.95 90.6 237.95 110.1 248.3 110.1C258.65 110.1 258.65 105.4 269.0 105.4C279.35 105.4 279.35 74.0 289.7 74.0C300.0 74.0 300.0 75.6 310.3 75.6C320.65 75.6 320.65 61.2 331.0 61.2C341.35 61.2 341.35 63.3 351.7 63.3C362.04999999999995 63.3 362.04999999999995 93.3 372.4 93.3C382.75 93.3 382.75 83.5 393.1 83.5C403.45000000000005 83.5 403.45000000000005 82.3 413.8 82.3C424.15 82.3 424.15 74.9 434.5 74.9C444.85 74.9 444.85 40.8 455.2 40.8C465.54999999999995 40.8 465.54999999999995 50.2 475.9 50.2C486.25 50.2 486.25 57.0 496.6 57.0C506.90000000000003 57.0 506.90000000000003 57.5 517.2 57.5C527.55 57.5 527.55 82.3 537.9 82.3C548.25 82.3 548.25 63.9 558.6 63.9C568.95 63.9 568.95 44.2 579.3 44.2C589.65 44.2 589.65 43.5 600.0 43.5L600 170L0 170Z" fill="url(#demo-fill)"/>
+              <path class="demo-line" d="M0.0 109.6C10.35 109.6 10.35 103.1 20.7 103.1C31.049999999999997 103.1 31.049999999999997 102.0 41.4 102.0C51.75 102.0 51.75 93.1 62.1 93.1C72.45 93.1 72.45 123.4 82.8 123.4C93.1 123.4 93.1 124.3 103.4 124.3C113.75 124.3 113.75 109.6 124.1 109.6C134.45 109.6 134.45 110.7 144.8 110.7C155.15 110.7 155.15 79.3 165.5 79.3C175.85 79.3 175.85 76.1 186.2 76.1C196.55 76.1 196.55 95.6 206.9 95.6C217.25 95.6 217.25 90.6 227.6 90.6C237.95 90.6 237.95 110.1 248.3 110.1C258.65 110.1 258.65 105.4 269.0 105.4C279.35 105.4 279.35 74.0 289.7 74.0C300.0 74.0 300.0 75.6 310.3 75.6C320.65 75.6 320.65 61.2 331.0 61.2C341.35 61.2 341.35 63.3 351.7 63.3C362.04999999999995 63.3 362.04999999999995 93.3 372.4 93.3C382.75 93.3 382.75 83.5 393.1 83.5C403.45000000000005 83.5 403.45000000000005 82.3 413.8 82.3C424.15 82.3 424.15 74.9 434.5 74.9C444.85 74.9 444.85 40.8 455.2 40.8C465.54999999999995 40.8 465.54999999999995 50.2 475.9 50.2C486.25 50.2 486.25 57.0 496.6 57.0C506.90000000000003 57.0 506.90000000000003 57.5 517.2 57.5C527.55 57.5 527.55 82.3 537.9 82.3C548.25 82.3 548.25 63.9 558.6 63.9C568.95 63.9 568.95 44.2 579.3 44.2C589.65 44.2 589.65 43.5 600.0 43.5" pathLength="1"/>
+            </svg>
+            <div class="demo-axis" aria-hidden="true"><span>1 Nov</span><span>8 Nov</span><span>15 Nov</span><span>22 Nov</span><span>30 Nov</span></div>
+          </div>
+          <div class="demo-side">
+            <div class="demo-live"><i class="live-dot"></i><b id="demo-live">23</b><span>online now</span></div>
+            <div class="demo-map"><span class="ping" style="--x:69.7%;--y:39.2%" data-city="Mumbai"></span><span class="ping" style="--x:70.2%;--y:31.4%" data-city="Delhi"></span><span class="ping" style="--x:71.3%;--y:44.4%" data-city="Bengaluru"></span><span class="ping" style="--x:50.0%;--y:14.5%" data-city="London"></span><span class="ping" style="--x:31.9%;--y:22.1%" data-city="New York"></span><span class="ping" style="--x:19.5%;--y:24.3%" data-city="San Francisco"></span><span class="ping" style="--x:53.0%;--y:13.8%" data-city="Berlin"></span><span class="ping" style="--x:78.8%;--y:54.3%" data-city="Singapore"></span><span class="ping" style="--x:64.6%;--y:34.2%" data-city="Dubai"></span><span class="ping" style="--x:88.6%;--y:83.7%" data-city="Sydney"></span><span class="ping" style="--x:37.6%;--y:75.5%" data-city="São Paulo"></span><span class="ping" style="--x:85.3%;--y:25.9%" data-city="Tokyo"></span><span class="ping" style="--x:30.9%;--y:19.9%" data-city="Toronto"></span><span class="ping" style="--x:50.9%;--y:49.9%" data-city="Lagos"></span><span class="ping" style="--x:70.0%;--y:32.8%" data-city="Jaipur"></span><span class="demo-toast" id="demo-toast"></span></div>
+            <ul class="demo-src">
+              <li><span>Google</span><i style="--w:86%"></i><b>42%</b></li>
+              <li><span>Direct</span><i style="--w:44%"></i><b>21%</b></li>
+              <li class="ai"><span>ChatGPT</span><i style="--w:30%"></i><b>14%</b></li>
+              <li><span>Instagram</span><i style="--w:24%"></i><b>11%</b></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <span class="float float-a"><b>&lt; 3 KB</b> script</span>
       <span class="float float-b"><b>0</b> cookies</span>
       <span class="float float-c"><i class="live-dot"></i>Live visitors</span>
     </div>
+  </section>
+
+
+  <!-- Example activity -->
+  <section class="ticker" aria-label="Example of what you see happening on your site">
+    <span class="ticker-label">Example activity</span>
+    <div class="ticker-track"><ul><li class="tk-visit"><i></i>Someone from Pune opened <b>/pricing</b></li><li class="tk-ai"><i></i>ChatGPT read <b>/blog/seo-guide</b></li><li class="tk-goal"><i></i>Signup <b>plan: Pro</b></li><li class="tk-health"><i></i>shop.example.com is back up <b>after 2 min</b></li><li class="tk-qr"><i></i>Poster QR scanned in <b>Jaipur</b></li><li class="tk-visit"><i></i>Someone from London landed on <b>/</b></li><li class="tk-rage"><i></i>Rage click on <b>“Apply coupon”</b></li><li class="tk-alert"><i></i>🔥 40 people on your site <b>right now</b></li><li class="tk-ai"><i></i>Perplexity sent a visitor to <b>/guides/gst</b></li><li class="tk-speed"><i></i>Loading got faster on <b>/checkout</b></li><li class="tk-goal"><i></i>Purchase <b>₹1,499</b></li><li class="tk-visit"><i></i>Someone from Toronto opened <b>/blog</b></li></ul><ul aria-hidden="true"><li class="tk-visit"><i></i>Someone from Pune opened <b>/pricing</b></li><li class="tk-ai"><i></i>ChatGPT read <b>/blog/seo-guide</b></li><li class="tk-goal"><i></i>Signup <b>plan: Pro</b></li><li class="tk-health"><i></i>shop.example.com is back up <b>after 2 min</b></li><li class="tk-qr"><i></i>Poster QR scanned in <b>Jaipur</b></li><li class="tk-visit"><i></i>Someone from London landed on <b>/</b></li><li class="tk-rage"><i></i>Rage click on <b>“Apply coupon”</b></li><li class="tk-alert"><i></i>🔥 40 people on your site <b>right now</b></li><li class="tk-ai"><i></i>Perplexity sent a visitor to <b>/guides/gst</b></li><li class="tk-speed"><i></i>Loading got faster on <b>/checkout</b></li><li class="tk-goal"><i></i>Purchase <b>₹1,499</b></li><li class="tk-visit"><i></i>Someone from Toronto opened <b>/blog</b></li></ul></div>
   </section>
 
   <!-- Works with -->
@@ -66,33 +88,33 @@
 
   <!-- Why -->
   <section class="section" id="why">
-    <div class="section-head">
+    <div class="section-head" data-reveal>
       <span class="kicker">Why us</span>
       <h2>Why use {{APP_NAME}}?</h2>
       <p>Big analytics suites are built for data teams. {{APP_NAME}} is built for people who run websites: clear answers without training, setup projects or a cookie banner.</p>
     </div>
     <ul class="why">
-      <li><h3>Track AI traffic</h3><p>See how many visitors ChatGPT, Perplexity, Claude, Gemini and Copilot send you, as their own channel, and which pages they land on.</p></li>
-      <li><h3>Campaigns made clear</h3><p>UTM links are sorted automatically into Organic and Paid Search, Social, Email and Affiliates, so you know which campaign really works.</p></li>
-      <li><h3>Funnels that show the leak</h3><p>Line up pages and goals in order and see how many visitors reach each step, and where the rest give up.</p></li>
-      <li><h3>Goals with the details</h3><p>Count signups, purchases or clicks, attach details like plan or price, and compare their conversion rates.</p></li>
-      <li><h3>Bots counted apart</h3><p>Crawlers, scrapers and AI bots never count as visitors. They get their own counter, so you see people in your stats and still know who's reading your site.</p></li>
-      <li><h3>Made for modern sites</h3><p>Single-page apps built with React, Next.js or Vue are tracked automatically as visitors move between pages.</p></li>
-      <li><h3>Down to the city</h3><p>Country, region and city for every visit, worked out on the fly. The IP address itself is never saved.</p></li>
-      <li><h3>Your own visits ignored</h3><p>Visits from localhost never count, and one switch in your browser keeps your own clicks out of the numbers.</p></li>
+      <li data-reveal><h3>Track AI traffic</h3><p>See how many visitors ChatGPT, Perplexity, Claude, Gemini and Copilot send you, as their own channel, and which pages they land on.</p></li>
+      <li data-reveal><h3>Campaigns made clear</h3><p>UTM links are sorted automatically into Organic and Paid Search, Social, Email and Affiliates, so you know which campaign really works.</p></li>
+      <li data-reveal><h3>Funnels that show the leak</h3><p>Line up pages and goals in order and see how many visitors reach each step, and where the rest give up.</p></li>
+      <li data-reveal><h3>Goals with the details</h3><p>Count signups, purchases or clicks, attach details like plan or price, and compare their conversion rates.</p></li>
+      <li data-reveal><h3>Bots counted apart</h3><p>Crawlers, scrapers and AI bots never count as visitors. They get their own counter, so you see people in your stats and still know who's reading your site.</p></li>
+      <li data-reveal><h3>Made for modern sites</h3><p>Single-page apps built with React, Next.js or Vue are tracked automatically as visitors move between pages.</p></li>
+      <li data-reveal><h3>Down to the city</h3><p>Country, region and city for every visit, worked out on the fly. The IP address itself is never saved.</p></li>
+      <li data-reveal><h3>Your own visits ignored</h3><p>Visits from localhost never count, and one switch in your browser keeps your own clicks out of the numbers.</p></li>
     </ul>
   </section>
 
   <!-- Features -->
   <section class="section" id="features">
-    <div class="section-head">
+    <div class="section-head" data-reveal>
       <span class="kicker">Features</span>
       <h2>Every number that matters. <em>On one page.</em></h2>
       <p>No maze of menus, no reports to build. Open the dashboard and the story of your website is right there.</p>
     </div>
 
     <div class="bento">
-      <article class="tile t-sources">
+      <article data-reveal class="tile t-sources">
         <div class="tile-text">
           <h3>See where they come from</h3>
           <p>Search, social, email, campaigns and even AI assistants like ChatGPT, sorted into clear channels automatically.</p>
@@ -100,7 +122,7 @@
         <img src="/img/channels.webp" width="1226" height="734" alt="Visitors by channel: organic search, direct, social, referral, AI assistants and email" loading="lazy">
       </article>
 
-      <article class="tile t-map">
+      <article data-reveal class="tile t-map">
         <div class="tile-text">
           <h3>A map of your audience</h3>
           <p>Countries, regions and cities at a glance. No IP address is ever stored.</p>
@@ -108,7 +130,7 @@
         <img src="/img/map-light.webp" width="1226" height="728" alt="World map coloured by number of visitors" loading="lazy">
       </article>
 
-      <article class="tile t-funnel wide">
+      <article data-reveal class="tile t-funnel wide">
         <div class="tile-text">
           <h3>Find where you lose people</h3>
           <p>Build a funnel from pages and goals in seconds, and see exactly which step makes visitors leave.</p>
@@ -116,7 +138,7 @@
         <img src="/img/funnel.webp" width="1600" height="451" alt="A three-step funnel from home page to pricing to signup, with drop-off at each step" loading="lazy">
       </article>
 
-      <article class="tile t-pages">
+      <article data-reveal class="tile t-pages">
         <div class="tile-text">
           <h3>Pages that pull their weight</h3>
           <p>Top pages, the pages people land on, and the ones they leave from.</p>
@@ -124,7 +146,7 @@
         <img src="/img/pages.webp" width="1226" height="734" alt="Top pages by visitors" loading="lazy">
       </article>
 
-      <article class="tile t-phone">
+      <article data-reveal class="tile t-phone">
         <div class="tile-text">
           <h3>In your pocket</h3>
           <p>The whole dashboard works beautifully on your phone, in light or dark mode.</p>
@@ -132,7 +154,7 @@
         <div class="phone phone-sm"><img src="/img/mobile.webp" width="600" height="1169" alt="The dashboard on a phone" loading="lazy"></div>
       </article>
 
-      <article class="tile t-goals wide">
+      <article data-reveal class="tile t-goals wide">
         <div class="tile-text">
           <h3>Goals that mean money</h3>
           <p>Track signups, purchases and button clicks with one line, add details like plan or price, and see the conversion rate of each.</p>
@@ -143,100 +165,97 @@
     </div>
 
     <ul class="minis">
-      <li><b>Realtime</b><span>See who's on your site right now.</span></li>
-      <li><b>Compare periods</b><span>Every number shows its change since last time.</span></li>
-      <li><b>Filter anything</b><span>Click a source, page or country to drill in.</span></li>
-      <li><b>Any date range</b><span>Today, last 30 days, last year or your own dates.</span></li>
-      <li><b>All your sites</b><span>Every website you run, in one account.</span></li>
-      <li><b>Light &amp; dark</b><span>Easy on the eyes, day or night.</span></li>
+      <li data-reveal><b>Realtime</b><span>See who's on your site right now.</span></li>
+      <li data-reveal><b>Compare periods</b><span>Every number shows its change since last time.</span></li>
+      <li data-reveal><b>Filter anything</b><span>Click a source, page or country to drill in.</span></li>
+      <li data-reveal><b>Any date range</b><span>Today, last 30 days, last year or your own dates.</span></li>
+      <li data-reveal><b>All your sites</b><span>Every website you run, in one account.</span></li>
+      <li data-reveal><b>Light &amp; dark</b><span>Easy on the eyes, day or night.</span></li>
     </ul>
   </section>
 
   <!-- Beyond analytics -->
   <section class="section" id="more">
-    <div class="section-head">
+    <div class="section-head" data-reveal>
       <span class="kicker">Beyond the numbers</span>
       <h2>It doesn't just count visits. <em>It tells you what's wrong.</em></h2>
       <p>Most analytics tools stop at charts. {{APP_NAME}} also watches your site, your speed and your place in AI answers, and tells you in plain words what to fix.</p>
     </div>
 
-    <div class="bento">
-      <article class="tile t-ai">
-        <div class="tile-text">
-          <span class="tile-tag">AI visibility</span>
+    <div class="story">
+      <div class="story-steps">
+      <article class="story-step" data-step="0" data-reveal>
+        <span class="tile-tag">AI visibility</span>
           <h3>See what ChatGPT reads, and what it sends you</h3>
           <p>Which AI crawlers read your pages, how often an assistant opened a page to answer someone, and how many of those people visit and buy. We check your robots.txt too, and warn you when an AI stops coming.</p>
-        </div>
-        <img class="only-light" src="/img/f-ai-light.webp" width="1600" height="602" alt="AI visibility: AI crawlers orbiting the site, and the journey from AI reads to visitors and goals" loading="lazy"><img class="only-dark" src="/img/f-ai-dark.webp" width="1600" height="602" alt="AI visibility: AI crawlers orbiting the site, and the journey from AI reads to visitors and goals" loading="lazy">
+        <a class="more-link" href="/ai-visibility">How AI visibility works <span aria-hidden="true">→</span></a>
+        <div class="story-img"><img class="only-light" src="/img/f-ai-light.webp" width="1600" height="602" alt="AI visibility: AI crawlers orbiting the site, and the journey from AI reads to visitors and goals" loading="lazy"><img class="only-dark" src="/img/f-ai-dark.webp" width="1600" height="602" alt="AI visibility: AI crawlers orbiting the site, and the journey from AI reads to visitors and goals" loading="lazy"></div>
       </article>
-
-      <article class="tile t-health">
-        <div class="tile-text">
-          <span class="tile-tag">Site health</span>
+      <article class="story-step" data-step="1" data-reveal>
+        <span class="tile-tag">Site health</span>
           <h3>Knows your site is down. And why.</h3>
           <p>Checked every 5 minutes. Not just "down", but the reason: an expired SSL certificate (the red "not private" screen), a domain that stopped working, a server error. You hear it on e-mail and Telegram first, not from a customer.</p>
-        </div>
-        <img class="only-light" src="/img/f-health-light.webp" width="1600" height="522" alt="Site health card explaining the site is down because the SSL certificate expired" loading="lazy"><img class="only-dark" src="/img/f-health-dark.webp" width="1600" height="522" alt="Site health card explaining the site is down because the SSL certificate expired" loading="lazy">
+        <a class="more-link" href="/features#health">More on site health <span aria-hidden="true">→</span></a>
+        <div class="story-img"><img class="only-light" src="/img/f-health-light.webp" width="1600" height="522" alt="Site health card explaining the site is down because the SSL certificate expired" loading="lazy"><img class="only-dark" src="/img/f-health-dark.webp" width="1600" height="522" alt="Site health card explaining the site is down because the SSL certificate expired" loading="lazy"></div>
       </article>
-
-      <article class="tile t-speed">
-        <div class="tile-text">
-          <span class="tile-tag">Real-user speed</span>
+      <article class="story-step" data-step="2" data-reveal>
+        <span class="tile-tag">Real-user speed</span>
           <h3>How fast it really is, on their phones</h3>
           <p>Google's Core Web Vitals measured on your real visitors, not in a lab: loading, responsiveness and stability, with the slowest pages first.</p>
-        </div>
-        <img class="only-light" src="/img/f-speed-light.webp" width="1600" height="650" alt="Speed gauges for loading, responsiveness and visual stability with Google ratings" loading="lazy"><img class="only-dark" src="/img/f-speed-dark.webp" width="1600" height="650" alt="Speed gauges for loading, responsiveness and visual stability with Google ratings" loading="lazy">
+        <a class="more-link" href="/features#speed">More on speed <span aria-hidden="true">→</span></a>
+        <div class="story-img"><img class="only-light" src="/img/f-speed-light.webp" width="1600" height="650" alt="Speed gauges for loading, responsiveness and visual stability with Google ratings" loading="lazy"><img class="only-dark" src="/img/f-speed-dark.webp" width="1600" height="650" alt="Speed gauges for loading, responsiveness and visual stability with Google ratings" loading="lazy"></div>
       </article>
-
-      <article class="tile t-stuck">
-        <div class="tile-text">
-          <span class="tile-tag">Rage &amp; dead clicks</span>
+      <article class="story-step" data-step="3" data-reveal>
+        <span class="tile-tag">Rage &amp; dead clicks</span>
           <h3>Where people get stuck</h3>
           <p>Buttons clicked again and again, or things that look clickable but do nothing. See the exact button and page, then fix it.</p>
-        </div>
-        <img class="only-light" src="/img/f-frustration-light.webp" width="1600" height="769" alt="Rage and dead clicks with the buttons and pages where visitors got stuck" loading="lazy"><img class="only-dark" src="/img/f-frustration-dark.webp" width="1600" height="769" alt="Rage and dead clicks with the buttons and pages where visitors got stuck" loading="lazy">
+        <a class="more-link" href="/features#clicks">More on rage clicks <span aria-hidden="true">→</span></a>
+        <div class="story-img"><img class="only-light" src="/img/f-frustration-light.webp" width="1600" height="769" alt="Rage and dead clicks with the buttons and pages where visitors got stuck" loading="lazy"><img class="only-dark" src="/img/f-frustration-dark.webp" width="1600" height="769" alt="Rage and dead clicks with the buttons and pages where visitors got stuck" loading="lazy"></div>
       </article>
-
-      <article class="tile t-qr">
-        <div class="tile-text">
-          <span class="tile-tag">QR codes &amp; short links</span>
+      <article class="story-step" data-step="4" data-reveal>
+        <span class="tile-tag">QR codes &amp; short links</span>
           <h3>Count your posters and WhatsApp shares</h3>
           <p>Make a QR code for a poster, visiting card or shop counter, or a short link for WhatsApp and Instagram. Every scan, visitor and sale is counted.</p>
-        </div>
-        <img class="only-light" src="/img/f-links-light.webp" width="1600" height="589" alt="QR codes and short links with scans, visitors and goals" loading="lazy"><img class="only-dark" src="/img/f-links-dark.webp" width="1600" height="589" alt="QR codes and short links with scans, visitors and goals" loading="lazy">
+        <a class="more-link" href="/features#links">More on QR codes <span aria-hidden="true">→</span></a>
+        <div class="story-img"><img class="only-light" src="/img/f-links-light.webp" width="1600" height="589" alt="QR codes and short links with scans, visitors and goals" loading="lazy"><img class="only-dark" src="/img/f-links-dark.webp" width="1600" height="589" alt="QR codes and short links with scans, visitors and goals" loading="lazy"></div>
       </article>
+      </div>
+      <div class="story-frame" aria-hidden="true">
+        <div class="story-stack"><figure data-step="0" class="on"><img class="only-light" src="/img/f-ai-light.webp" width="1600" height="602" alt="" loading="lazy"><img class="only-dark" src="/img/f-ai-dark.webp" width="1600" height="602" alt="" loading="lazy"></figure><figure data-step="1"><img class="only-light" src="/img/f-health-light.webp" width="1600" height="522" alt="" loading="lazy"><img class="only-dark" src="/img/f-health-dark.webp" width="1600" height="522" alt="" loading="lazy"></figure><figure data-step="2"><img class="only-light" src="/img/f-speed-light.webp" width="1600" height="650" alt="" loading="lazy"><img class="only-dark" src="/img/f-speed-dark.webp" width="1600" height="650" alt="" loading="lazy"></figure><figure data-step="3"><img class="only-light" src="/img/f-frustration-light.webp" width="1600" height="769" alt="" loading="lazy"><img class="only-dark" src="/img/f-frustration-dark.webp" width="1600" height="769" alt="" loading="lazy"></figure><figure data-step="4"><img class="only-light" src="/img/f-links-light.webp" width="1600" height="589" alt="" loading="lazy"><img class="only-dark" src="/img/f-links-dark.webp" width="1600" height="589" alt="" loading="lazy"></figure></div>
+        <div class="story-dots"><i data-step="0"></i><i data-step="1"></i><i data-step="2"></i><i data-step="3"></i><i data-step="4"></i></div>
+      </div>
     </div>
 
     <ul class="minis">
-      <li><b>Traffic alerts</b><span>"🔥 40 people on your site right now", on e-mail or Telegram.</span></li>
-      <li><b>Bots, counted apart</b><span>Google, ChatGPT and other bots shown on their own, never as visitors.</span></li>
-      <li><b>TV mode</b><span>A big live screen for the office wall.</span></li>
-      <li><b>Share a link</b><span>A read-only dashboard for your client or team, no login.</span></li>
-      <li><b>Clicks tracked for you</b><span>Outbound links, file downloads and broken (404) pages, without extra code.</span></li>
-      <li><b>2-minute setup</b><span>Step-by-step for WordPress, Shopify, Wix and more, with a "Test installation" button.</span></li>
+      <li data-reveal><b>Traffic alerts</b><span>"🔥 40 people on your site right now", on e-mail or Telegram.</span></li>
+      <li data-reveal><b>Bots, counted apart</b><span>Google, ChatGPT and other bots shown on their own, never as visitors.</span></li>
+      <li data-reveal><b>TV mode</b><span>A big live screen for the office wall.</span></li>
+      <li data-reveal><b>Share a link</b><span>A read-only dashboard for your client or team, no login.</span></li>
+      <li data-reveal><b>Clicks tracked for you</b><span>Outbound links, file downloads and broken (404) pages, without extra code.</span></li>
+      <li data-reveal><b>2-minute setup</b><span>Step-by-step for WordPress, Shopify, Wix and more, with a "Test installation" button.</span></li>
     </ul>
   </section>
 
   <!-- How it works -->
   <section class="section" id="how">
-    <div class="section-head">
+    <div class="section-head" data-reveal>
       <span class="kicker">How it works</span>
       <h2>Up and running <em>before your coffee cools.</em></h2>
     </div>
     <ol class="steps">
-      <li>
+      <li data-reveal>
         <span class="num">1</span>
         <h3>Add your website</h3>
         <p>Create an account and type your domain. We check it opens and spot what it's built with.</p>
       </li>
-      <li>
+      <li data-reveal>
         <span class="num">2</span>
         <h3>Paste one line</h3>
         <p>Put the snippet in the &lt;head&gt; of your site. We show you where for WordPress, Shopify, Wix and more, or send it to your developer.</p>
         <pre class="code"><code>&lt;script defer data-domain="yoursite.com"
   src="{{BASE_URL}}/js/s.js"&gt;&lt;/script&gt;</code></pre>
       </li>
-      <li>
+      <li data-reveal>
         <span class="num">3</span>
         <h3>Test, and watch it come alive</h3>
         <p>Press "Test installation": it tells you if the code is connected, or exactly what's wrong. Visitors show up within seconds.</p>
@@ -247,116 +266,87 @@
   <!-- Privacy -->
   <section class="privacy" id="privacy">
     <div class="privacy-inner">
-      <div class="section-head">
+      <div class="section-head" data-reveal>
         <span class="kicker">Privacy</span>
         <h2>Privacy isn't a setting. <em>It's the design.</em></h2>
         <p>Most analytics tools collect everything they can. {{APP_NAME}} was built to collect as little as possible and still tell you what you need.</p>
       </div>
       <ul class="facts">
-        <li><b>No cookies</b><span>Nothing is stored on your visitors' devices, so there's nothing for a cookie banner to ask about.</span></li>
-        <li><b>No IP addresses saved</b><span>Visitors are counted with an anonymous code that changes every day. Nobody can be followed from one day to the next.</span></li>
-        <li><b>No tracking across sites</b><span>We never follow people around the web, build profiles or sell data. No ads, ever.</span></li>
-        <li><b>Your data, your call</b><span>Delete a site or your whole account and its data goes with it.</span></li>
-        <li><b>Featherweight</b><span>The script is under 2 KB and loads without blocking, so your pages stay fast.</span></li>
+        <li data-reveal><b>No cookies</b><span>Nothing is stored on your visitors' devices, so there's nothing for a cookie banner to ask about.</span></li>
+        <li data-reveal><b>No IP addresses saved</b><span>Visitors are counted with an anonymous code that changes every day. Nobody can be followed from one day to the next.</span></li>
+        <li data-reveal><b>No tracking across sites</b><span>We never follow people around the web, build profiles or sell data. No ads, ever.</span></li>
+        <li data-reveal><b>Your data, your call</b><span>Delete a site or your whole account and its data goes with it.</span></li>
+        <li data-reveal><b>Featherweight</b><span>The script is under 3 KB and loads without blocking, so your pages stay fast.</span></li>
       </ul>
     </div>
-  </section>
-
-  <!-- Pricing -->
-  <section class="section pricing" id="pricing" data-cur="usd" data-per="m">
-    <div class="section-head">
-      <span class="kicker">Pricing</span>
-      <h2>Pay for your traffic, <em>not for features.</em></h2>
-      <p>Every plan has every feature. Pick by your traffic and how many websites you run. Start with {{TRIAL_DAYS}} days free, no card needed.</p>
-    </div>
-    <div class="price-toggles">
-      <div class="seg" role="group" aria-label="Billing period">
-        <button type="button" data-per="m" aria-pressed="true">Monthly</button>
-        <button type="button" data-per="y" aria-pressed="false">Yearly <span class="save">2 months free</span></button>
-      </div>
-      <div class="seg" role="group" aria-label="Currency">
-        <button type="button" data-cur="inr" aria-pressed="false">₹ INR</button>
-        <button type="button" data-cur="usd" aria-pressed="true">$ USD</button>
-      </div>
-    </div>
-    <div class="plans">{{PLAN_CARDS}}</div>
-    <div class="plan-every">
-      <h3>Every plan includes</h3>
-      <div class="every-grid">
-        <div><h4>Your traffic</h4><ul class="ticks">
-          <li>Live visitors &amp; realtime counter</li>
-          <li>Sources, channels &amp; UTM campaigns</li>
-          <li>Visits from AI assistants</li>
-          <li>Top, entry &amp; exit pages</li>
-          <li>Countries, regions &amp; cities map</li>
-          <li>Devices, browsers &amp; systems</li>
-        </ul></div>
-        <div><h4>Goals &amp; behaviour</h4><ul class="ticks">
-          <li>Goals &amp; custom properties</li>
-          <li>Funnels</li>
-          <li>Outbound links, downloads &amp; 404s, tracked for you</li>
-          <li>Rage &amp; dead clicks</li>
-          <li>Real-user speed (Core Web Vitals)</li>
-          <li>Bots counted apart</li>
-        </ul></div>
-        <div><h4>Beyond analytics</h4><ul class="ticks">
-          <li>AI visibility: crawlers, robots.txt check &amp; alerts</li>
-          <li>Site health monitor with plain-English reasons</li>
-          <li>SSL expiry warnings</li>
-          <li>QR codes &amp; short links</li>
-          <li>Traffic alerts by email &amp; Telegram</li>
-          <li>TV mode &amp; read-only share links</li>
-        </ul></div>
-        <div><h4>Privacy &amp; ease</h4><ul class="ticks">
-          <li>No cookies, no IP addresses stored</li>
-          <li>Script under 2 KB</li>
-          <li>2-minute guided setup</li>
-          <li>Light &amp; dark mode, works on mobile</li>
-          <li>Switch between your sites in one click</li>
-          <li>Your data, delete it anytime</li>
-        </ul></div>
+    <div class="compare" id="compare">
+      <div class="cmp-head"><span>A typical setup</span><span>With {{APP_NAME}}</span></div>
+      <div class="cmp-box">
+        <div class="cmp-pane cmp-before" aria-hidden="true">
+          <div class="mock">
+            <div class="mock-bar"><i></i><i></i><i></i><span>yourshop.com</span></div>
+            <div class="mock-page"><b class="mk-h"></b><b class="mk-l"></b><b class="mk-l s"></b><div class="mk-grid"><b></b><b></b><b></b></div></div>
+            <div class="mock-cookie">
+              <strong>We value your privacy</strong>
+              <p>We and our partners use cookies to measure and personalise…</p>
+              <div><span class="mk-btn">Manage options</span><span class="mk-btn solid">Accept all</span></div>
+            </div>
+          </div>
+          <ul class="cmp-notes bad"><li>A cookie banner before people see anything</li><li>Visitors followed from site to site</li><li>Many people click "Reject", so you miss them</li></ul>
+        </div>
+        <div class="cmp-pane cmp-after" aria-hidden="true">
+          <div class="mock">
+            <div class="mock-bar"><i></i><i></i><i></i><span>yourshop.com</span></div>
+            <div class="mock-page"><b class="mk-h"></b><b class="mk-l"></b><b class="mk-l s"></b><div class="mk-grid"><b></b><b></b><b></b></div></div>
+            <div class="mock-ok"><i class="live-dot"></i>Counted. No banner, no cookie.</div>
+          </div>
+          <ul class="cmp-notes good"><li>Your page shows straight away</li><li>No cookies, no IP addresses stored</li><li>A script under 3 KB that never blocks the page</li></ul>
+        </div>
+        <div class="cmp-handle" aria-hidden="true"><span>‹ ›</span></div>
+        <input class="cmp-range" type="range" min="0" max="100" value="50" aria-label="Slide to compare a typical analytics setup with {{APP_NAME}}">
       </div>
     </div>
   </section>
 
+  {{PRICING}}
   <!-- FAQ -->
   <section class="section faq" id="faq">
-    <div class="section-head">
+    <div class="section-head" data-reveal>
       <span class="kicker">FAQ</span>
       <h2>Good questions.</h2>
     </div>
-    <details>
+    <details data-reveal>
       <summary>Do I still need a cookie banner?</summary>
       <p>{{APP_NAME}} sets no cookies and stores no personal data like IP addresses, so it adds nothing to your cookie banner. Other tools on your site may still need one.</p>
     </details>
-    <details>
+    <details data-reveal>
       <summary>Will it slow down my website?</summary>
-      <p>No. The script is under 2 KB and loads with <code>defer</code>, so it never blocks your page from showing.</p>
+      <p>No. The script is under 3 KB and loads with <code>defer</code>, so it never blocks your page from showing.</p>
     </details>
-    <details>
+    <details data-reveal>
       <summary>How do I install it?</summary>
       <p>Add your site, copy the one-line snippet and paste it into the &lt;head&gt; of your pages. The setup guide shows the exact steps for WordPress, Shopify, Wix, Webflow, Blogger and Squarespace, and "Test installation" tells you when it's connected.</p>
     </details>
-    <details>
+    <details data-reveal>
       <summary>Can I track button clicks, signups and sales?</summary>
       <p>Yes. Call <code>analytics('Signup')</code> from your site and it shows up as a goal with its conversion rate. You can add details like plan or price and build funnels from them.</p>
     </details>
-    <details>
+    <details data-reveal>
       <summary>What happens when my trial ends?</summary>
       <p>You choose a plan to keep going. Without a plan the dashboard is locked and new visits are no longer recorded, but everything you collected is kept and comes back as soon as you pick a plan.</p>
     </details>
-    <details>
+    <details data-reveal>
       <summary>What happens if I go over my plan's pageviews?</summary>
       <p>We e-mail you at 80% and at 100%. At 100%, new visits stop being recorded until the next month starts, or right away again when you move to a bigger plan.</p>
     </details>
-    <details>
+    <details data-reveal>
       <summary>Can I delete my data?</summary>
       <p>Anytime. Remove a website or delete your whole account from the settings page, and the data is deleted with it.</p>
     </details>
   </section>
 
   <!-- Final call -->
-  <section class="final">
+  <section class="final" data-reveal>
     <h2>Your visitors are already here.<br><em>Start getting to know them.</em></h2>
     <a class="btn btn-light btn-lg" href="/signup">Start your free trial</a>
     <p>{{TRIAL_DAYS}} days free · No credit card</p>
@@ -364,6 +354,5 @@
 </main>
 
 {{FOOTER}}
-<script src="/pricing.js" defer></script>
 </body>
 </html>

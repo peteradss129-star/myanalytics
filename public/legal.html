@@ -8,20 +8,10 @@
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/landing.css">
+<script src="/fx.js" defer></script>
 </head>
 <body class="landing legal-page">
-<header class="nav">
-  <a class="brand" href="/home"><img src="/logo.svg" alt="" width="30" height="30"><span>{{APP_NAME}}</span></a>
-  <nav class="nav-links" aria-label="Main">
-    <a href="/home#features">Features</a>
-    <a href="/home#pricing">Pricing</a>
-    <a href="/home#faq">FAQ</a>
-  </nav>
-  <div class="nav-cta">
-    <a class="link-quiet" href="/login">Log in</a>
-    <a class="btn btn-primary" href="/signup">Start free trial</a>
-  </div>
-</header>
+{{NAV}}
 <main class="legal">
   <nav class="legal-tabs" aria-label="Policies">{{TABS}}</nav>
   <article>

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<meta name="description" content="{{DESC}}">
+<meta property="og:title" content="{{TITLE}}">
+<meta property="og:description" content="{{DESC}}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{BASE_URL}}{{PATH}}">
+<link rel="canonical" href="{{BASE_URL}}{{PATH}}">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/landing.css">
+<script src="/fx.js" defer></script>
+</head>
+<body class="landing sub {{BODY_CLASS}}">
+<div class="bg" aria-hidden="true"><div class="blob blob-a"></div><div class="blob blob-b"></div></div>
+<div class="spot" aria-hidden="true"></div>
+{{NAV}}
+<main>
+{{BODY}}
+</main>
+{{FOOTER}}
+</body>
+</html>

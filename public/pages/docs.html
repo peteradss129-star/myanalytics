@@ -1,0 +1,200 @@
+<section class="page-hero slim">
+  <span class="eyebrow"><i class="dot"></i>Docs</span>
+  <h1>Set up in two minutes.<br><em>Here's how.</em></h1>
+  <p class="lede">Everything you need to add {{APP_NAME}} to your website, track goals and get the most out of it.</p>
+</section>
+
+<div class="docs">
+  <aside class="docs-toc">
+    <nav aria-label="Docs">
+      <b>Getting started</b>
+      <a href="#start">Quick start</a>
+      <a href="#wordpress">WordPress</a>
+      <a href="#shopify">Shopify</a>
+      <a href="#wix">Wix</a>
+      <a href="#webflow">Webflow</a>
+      <a href="#blogger">Blogger</a>
+      <a href="#squarespace">Squarespace</a>
+      <a href="#html">HTML, React &amp; Next.js</a>
+      <a href="#test">Test your installation</a>
+      <b>Tracking</b>
+      <a href="#goals">Goals &amp; events</a>
+      <a href="#auto">Automatic events</a>
+      <a href="#404">404 pages</a>
+      <a href="#spa">Single-page apps</a>
+      <a href="#ignore">Ignore your own visits</a>
+      <a href="#options">Script options</a>
+      <b>More</b>
+      <a href="#ai">AI crawlers</a>
+      <a href="#links">QR codes &amp; short links</a>
+      <a href="#trouble">Troubleshooting</a>
+    </nav>
+  </aside>
+
+  <article class="docs-body">
+    <section id="start">
+      <h2>Quick start</h2>
+      <ol class="doc-steps">
+        <li><a href="/signup">Create an account</a> and add your website's domain, for example <code>yoursite.com</code>.</li>
+        <li>Copy your tracking code. It looks like this:</li>
+      </ol>
+      <pre class="code"><code>&lt;script defer data-domain="yoursite.com" src="{{BASE_URL}}/js/s.js"&gt;&lt;/script&gt;</code></pre>
+      <ol class="doc-steps" start="3">
+        <li>Paste it into the <code>&lt;head&gt;</code> of every page. The guides below show where for each platform.</li>
+        <li>Open your website once, then press <b>Test installation</b> in the dashboard.</li>
+      </ol>
+      <p class="doc-note">Use the code from your dashboard: it already has your domain in it.</p>
+    </section>
+
+    <section id="wordpress">
+      <h2>WordPress</h2>
+      <ol class="doc-steps">
+        <li>Install the free plugin <b>WPCode</b> (Plugins → Add New → search “WPCode”).</li>
+        <li>Open <b>Code Snippets → Header &amp; Footer</b>.</li>
+        <li>Paste the code into the <b>Header</b> box and press Save.</li>
+        <li>Using a cache plugin (LiteSpeed, WP Rocket…)? Clear its cache.</li>
+      </ol>
+    </section>
+
+    <section id="shopify">
+      <h2>Shopify</h2>
+      <ol class="doc-steps">
+        <li>Online Store → Themes → <b>“…”</b> next to Customize → <b>Edit code</b>.</li>
+        <li>Open <code>layout/theme.liquid</code>.</li>
+        <li>Paste the code just above <code>&lt;/head&gt;</code> and press Save.</li>
+      </ol>
+    </section>
+
+    <section id="wix">
+      <h2>Wix</h2>
+      <ol class="doc-steps">
+        <li>Site dashboard → Settings → <b>Custom code</b> (under Advanced).</li>
+        <li>Press <b>+ Add Custom Code</b>, paste the code, choose <b>All pages</b> and <b>Head</b>.</li>
+        <li>Press Apply. Wix needs a Premium plan and a connected domain for this.</li>
+      </ol>
+    </section>
+
+    <section id="webflow">
+      <h2>Webflow</h2>
+      <ol class="doc-steps">
+        <li>Site settings → <b>Custom code</b>.</li>
+        <li>Paste the code into <b>Head code</b> and press Save.</li>
+        <li>Publish the site: the code only goes live after publishing.</li>
+      </ol>
+    </section>
+
+    <section id="blogger">
+      <h2>Blogger</h2>
+      <ol class="doc-steps">
+        <li>Theme → <b>▾</b> next to Customize → <b>Edit HTML</b>.</li>
+        <li>Find <code>&lt;head&gt;</code> near the top and paste the code on the line just below it.</li>
+        <li>Press Save.</li>
+      </ol>
+    </section>
+
+    <section id="squarespace">
+      <h2>Squarespace</h2>
+      <ol class="doc-steps">
+        <li>Settings → Advanced → <b>Code injection</b>.</li>
+        <li>Paste the code into <b>Header</b> and press Save. (Needs a Business plan or higher.)</li>
+      </ol>
+    </section>
+
+    <section id="html">
+      <h2>HTML, React &amp; Next.js</h2>
+      <ol class="doc-steps">
+        <li>Open the HTML file or layout template that every page uses.</li>
+        <li>Paste the code just before <code>&lt;/head&gt;</code>, then upload or deploy the change.</li>
+        <li>React and Vue: put it in <code>index.html</code>. Next.js: put it in the <code>&lt;head&gt;</code> of your root layout.</li>
+      </ol>
+    </section>
+
+    <section id="test">
+      <h2>Test your installation</h2>
+      <p>Press <b>Test installation</b> in the dashboard (or in the setup window). We open your website and tell you one of these:</p>
+      <ul class="doc-list">
+        <li><b>Connected</b>: your visits are arriving.</li>
+        <li><b>Code found, waiting for a visit</b>: open your website once in a normal browser window.</li>
+        <li><b>A different domain</b>: the code's <code>data-domain</code> doesn't match the site you added.</li>
+        <li><b>Code not found</b>: it isn't in the page yet, or a cache is still serving the old page. Clear your cache plugin or CDN and try again.</li>
+      </ul>
+      <p>Visits from <code>localhost</code> are never counted, so test on your live website.</p>
+    </section>
+
+    <section id="goals">
+      <h2>Goals &amp; events</h2>
+      <p>Send an event when something important happens, like a signup or a purchase:</p>
+      <pre class="code"><code>analytics('Signup')</code></pre>
+      <p>Add details, called properties, to compare them later:</p>
+      <pre class="code"><code>analytics('Purchase', { plan: 'Pro', price: 1499 })</code></pre>
+      <p>For example, on a button:</p>
+      <pre class="code"><code>&lt;button onclick="window.analytics &amp;&amp; analytics('Download brochure')"&gt;Download&lt;/button&gt;</code></pre>
+      <p>Events show up under <b>Goals</b> with visitors and conversion rate, and you can use them as steps in a <b>funnel</b>.</p>
+    </section>
+
+    <section id="auto">
+      <h2>Automatic events</h2>
+      <p>These are tracked with no extra code:</p>
+      <ul class="doc-list">
+        <li><b>Outbound links</b>: clicks on links to other websites.</li>
+        <li><b>File downloads</b>: PDF, ZIP, Office files, audio, video, APK and more.</li>
+        <li><b>Real-user speed</b>: Core Web Vitals from each visit.</li>
+        <li><b>Rage and dead clicks</b>: only a short description of the element is sent, never what people type. Add <code>data-private</code> to an element to keep even its text out.</li>
+      </ul>
+    </section>
+
+    <section id="404">
+      <h2>404 pages</h2>
+      <p>Put the same code on your “page not found” page and add <code>data-404</code>:</p>
+      <pre class="code"><code>&lt;script defer data-404 data-domain="yoursite.com" src="{{BASE_URL}}/js/s.js"&gt;&lt;/script&gt;</code></pre>
+      <p>You'll see which broken links people hit, so you can fix or redirect them.</p>
+    </section>
+
+    <section id="spa">
+      <h2>Single-page apps</h2>
+      <p>Sites built with React, Next.js, Vue and similar are tracked automatically as people move between pages. Nothing to set up.</p>
+    </section>
+
+    <section id="ignore">
+      <h2>Ignore your own visits</h2>
+      <p>Open your website, open the browser console and run:</p>
+      <pre class="code"><code>localStorage.setItem('analytics_ignore', 'true')</code></pre>
+      <p>Visits from that browser are no longer counted. Run it with <code>'false'</code> to count them again.</p>
+    </section>
+
+    <section id="options">
+      <h2>Script options</h2>
+      <p>Add these to the script tag:</p>
+      <div class="doc-table"><table>
+        <thead><tr><th>Option</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>data-domain="…"</code></td><td>The website the visits belong to. Required.</td></tr>
+          <tr><td><code>data-auto="off"</code></td><td>Turns off outbound link, file download and rage/dead click tracking.</td></tr>
+          <tr><td><code>data-speed="off"</code></td><td>Turns off real-user speed measurement.</td></tr>
+          <tr><td><code>data-404</code></td><td>Marks the page as a “page not found” page.</td></tr>
+          <tr><td><code>data-allow-local</code></td><td>Counts visits from localhost too, for testing.</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="ai">
+      <h2>AI crawlers</h2>
+      <p>AI traffic and the robots.txt check work with the normal code. Most AI crawlers don't run JavaScript, though, so to count every AI read, add the short server snippet for WordPress, Cloudflare Workers or Node.js. You'll find it, ready to copy, in the <b>AI visibility</b> card of your dashboard. <a href="/ai-visibility">More about AI visibility →</a></p>
+    </section>
+
+    <section id="links">
+      <h2>QR codes &amp; short links</h2>
+      <p>In the dashboard, open <b>QR codes &amp; short links</b>, paste the page you want people to reach and give it a name. You get a short link and a QR code to download. Scans and clicks are counted, and the visit arrives with the campaign already filled in.</p>
+    </section>
+
+    <section id="trouble">
+      <h2>Troubleshooting</h2>
+      <ul class="doc-list">
+        <li><b>No visits yet?</b> Clear your cache plugin or CDN, open the site in a private window and press Test installation.</li>
+        <li><b>Using Google Tag Manager?</b> Put the code straight in the page's <code>&lt;head&gt;</code> where you can. It works through GTM too, but loads later.</li>
+        <li><b>Numbers lower than another tool?</b> Bots are counted apart and never as visitors, and your own visits may be ignored.</li>
+        <li>Still stuck? <a href="/contact">Contact us</a> and we'll help.</li>
+      </ul>
+    </section>
+  </article>
+</div>

@@ -1718,7 +1718,8 @@ const CORS = {
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 const pub = f => fs.readFileSync(path.join(__dirname, 'public', f));
-const trackerJs = pub('script.js');
+// The tracker without its comment lines and indentation: about a fifth smaller once gzipped.
+const trackerJs = Buffer.from(pub('script.js').toString().split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('//')).join('\n'));
 const escapeHtml = v => v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NAME));
 const dashboardHtml = page('index.html');
@@ -1731,7 +1732,7 @@ const planCards = PLAN_LIST.map(p => {
     `<span data-cur="${c}" data-per="${per}">${money(c, v)}</span>`).join('')).join('');
   const monthly = ['inr', 'usd'].map(c => `<span data-cur="${c}">${money(c, Math.round(p[c][1] / 12))}</span>`).join('');
   const hot = p.key === 'growth';
-  return `<div class="plan-card${hot ? ' hot' : ''}">${hot ? '<span class="plan-badge">Most popular</span>' : ''}
+  return `<div class="plan-card${hot ? ' hot' : ''}" data-plan="${p.key}" data-pv="${p.pageviews}" data-sites="${p.sites}" data-name="${p.name}" data-inr="${p.inr[0]}" data-usd="${p.usd[0]}" data-reveal>${hot ? '<span class="plan-badge">Most popular</span>' : ''}
       <h3>${p.name}</h3>
       <p class="plan-pv"><b>${p.pageviews.toLocaleString('en-US')}</b> pageviews / month</p>
       <p class="plan-price">${price}<small data-per="m">/month</small><small data-per="y">/year</small></p>
@@ -1745,7 +1746,7 @@ const planCards = PLAN_LIST.map(p => {
       <a class="btn ${hot ? 'btn-primary' : 'btn-ghost'}" href="/signup">Start free trial</a>
     </div>`;
 }).join('\n    ') + `
-    <div class="plan-card plan-big">
+    <div class="plan-card plan-big" data-plan="enterprise" data-name="Enterprise" data-reveal>
       <h3>Enterprise</h3>
       <p class="plan-pv"><b>1M+</b> pageviews / month</p>
       <p class="plan-price">Custom</p>
@@ -1758,15 +1759,48 @@ const planCards = PLAN_LIST.map(p => {
       </ul>
       <a class="btn btn-ghost" href="${LINKS.support ? `mailto:${escapeHtml(LINKS.support)}?subject=${encodeURIComponent('Enterprise plan')}` : '/contact'}">Contact us</a>
     </div>`;
-const landingHtml = page('landing.html').replace('{{FOOTER}}', footerHtml).replace('{{PLAN_CARDS}}', planCards)
-  .replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS))
-  .replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', String(new Date().getFullYear()));
+const YEAR = String(new Date().getFullYear());
+// Marketing pages share one nav (the current page is marked) and footer.
+const navPart = page('nav.html');
+const navHtml = path => navPart.replaceAll(`href="${path}">`, `href="${path}" aria-current="page">`);
+const pricingBlock = more => page('pricing-block.html').replace('{{PLAN_CARDS}}', planCards).replace('{{PRICING_MORE}}', more);
+const planTable = `<table><thead><tr><th></th>${PLAN_LIST.map(p => `<th>${p.name}</th>`).join('')}<th>Enterprise</th></tr></thead><tbody>
+  <tr><th>Pageviews a month</th>${PLAN_LIST.map(p => `<td>${p.pageviews.toLocaleString('en-US')}</td>`).join('')}<td>1M+</td></tr>
+  <tr><th>Websites</th>${PLAN_LIST.map(p => `<td>${p.sites === 1 ? '1' : `Up to ${p.sites}`}</td>`).join('')}<td>As many as you need</td></tr>
+  <tr><th>Monthly</th>${PLAN_LIST.map(p => `<td>${money('inr', p.inr[0])} / ${money('usd', p.usd[0])}</td>`).join('')}<td>Custom</td></tr>
+  <tr><th>Yearly</th>${PLAN_LIST.map(p => `<td>${money('inr', p.inr[1])} / ${money('usd', p.usd[1])}</td>`).join('')}<td>Custom</td></tr>
+  <tr><th>Every feature</th>${PLAN_LIST.map(() => '<td>✓</td>').join('')}<td>✓</td></tr>
+  <tr><th>Support</th>${PLAN_LIST.map(() => '<td>E-mail</td>').join('')}<td>Priority</td></tr>
+  <tr><th>Billing</th>${PLAN_LIST.map(() => '<td>Monthly or yearly</td>').join('')}<td>Yearly, by invoice</td></tr>
+</tbody></table>`;
+const AI_PURPOSE_TEXT = { live: 'Opens a page to answer someone right now', search: 'Reads pages for AI search answers', training: 'Collects pages to train AI models' };
+const aiAgentRows = monitor.AI_AGENTS.map(([token, company, purpose]) =>
+  `<tr><td><code>${escapeHtml(token)}</code></td><td>${escapeHtml(company)}</td><td><span class="purpose ${purpose}">${AI_PURPOSE_TEXT[purpose]}</span></td></tr>`).join('');
+const fillCommon = (html, path) => html.replace('{{NAV}}', navHtml(path)).replace('{{FOOTER}}', footerHtml)
+  .replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS)).replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', YEAR);
+const landingHtml = fillCommon(page('landing.html').replace('{{PRICING}}',
+  pricingBlock('    <p class="plans-more" data-reveal><a class="more-link" href="/pricing">Compare all plans and read the pricing FAQ <span aria-hidden="true">→</span></a></p>')), '/home');
+const SITE_PAGES = {
+  '/features': ['features.html', `Features · ${APP_NAME}`, 'Traffic, sources, maps, goals and funnels, plus AI visibility, site health, real-user speed, rage clicks and QR codes. Every feature on every plan.'],
+  '/ai-visibility': ['ai-visibility.html', `AI visibility: see what ChatGPT reads · ${APP_NAME}`, 'See which AI crawlers read your website, which pages ChatGPT, Claude and Perplexity open to answer people, and how many visitors AI sends you.', 'ai-page'],
+  '/pricing': ['pricing.html', `Pricing · ${APP_NAME}`, 'Simple pricing by pageviews and websites. Every feature on every plan, in rupees or dollars. Free trial, no card needed.'],
+  '/docs': ['docs.html', `Docs: setup guides · ${APP_NAME}`, `Add ${APP_NAME} to WordPress, Shopify, Wix, Webflow, Blogger, Squarespace or any HTML site, and track goals and events.`, 'docs-page'],
+  '/changelog': ['changelog.html', `What's new · ${APP_NAME}`, `New features and improvements to ${APP_NAME}.`],
+};
+const siteHtml = Object.fromEntries(Object.entries(SITE_PAGES).map(([path, [file, title, desc, cls = '']]) => {
+  const body = page(`pages/${file}`).replace('{{PRICING}}', pricingBlock('')).replace('{{PLAN_TABLE}}', planTable).replace('{{AI_AGENTS}}', aiAgentRows);
+  return [path, fillCommon(page('site.html').replace('{{BODY}}', body), path).replaceAll('{{TITLE}}', escapeHtml(title))
+    .replaceAll('{{DESC}}', escapeHtml(desc)).replaceAll('{{PATH}}', path).replace('{{BODY_CLASS}}', cls)];
+}));
+const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${
+  ['/', ...Object.keys(SITE_PAGES), '/privacy', '/terms', '/refund', '/delivery', '/contact'].map(p => `  <url><loc>${escapeHtml(BASE_URL + p)}</loc></url>`).join('\n')}\n</urlset>\n`;
+const robotsTxt = `User-agent: *\nDisallow: /api/\nDisallow: /share/\nDisallow: /settings\nSitemap: ${BASE_URL}/sitemap.xml\n`;
 // Privacy, terms, refund, delivery and contact pages (details from .env, see legal.js).
 const LEGAL = legalPages({ app: APP_NAME, base: BASE_URL, trialDays: TRIAL_DAYS, plans: PLAN_LIST, trialPageviews: TRIAL_PAGEVIEWS, trialSites: TRIAL_SITES });
 if (LEGAL.missing.length) console.warn(`[legal] Set ${LEGAL.missing.join(', ')} in .env: payment providers check the policy and contact pages.`);
 const LEGAL_TABS = [['privacy', 'Privacy'], ['terms', 'Terms'], ['refund', 'Refunds'], ['delivery', 'Delivery'], ['contact', 'Contact']];
 const legalHtml = Object.fromEntries(Object.entries(LEGAL.pages).map(([k, [title, body]]) => [`/${k}`,
-  page('legal.html').replace('{{FOOTER}}', footerHtml).replaceAll('{{TITLE}}', escapeHtml(title)).replace('{{UPDATED}}', LEGAL.updated)
+  fillCommon(page('legal.html'), `/${k}`).replaceAll('{{TITLE}}', escapeHtml(title)).replace('{{UPDATED}}', LEGAL.updated)
     .replace('{{TABS}}', LEGAL_TABS.map(([t, n]) => `<a href="/${t}"${t === k ? ' aria-current="page"' : ''}>${n}</a>`).join(''))
     .replace('{{BODY}}', body).replaceAll('{{YEAR}}', String(new Date().getFullYear()))]));
 const ASSETS = {
@@ -1779,7 +1813,8 @@ const ASSETS = {
   '/world.json': [pub('world.json'), 'application/json'],
   '/landing.css': [pub('landing.css'), 'text/css; charset=utf-8'],
   '/qr.js': [pub('qr.js'), 'application/javascript; charset=utf-8'],
-  '/pricing.js': [pub('pricing.js'), 'application/javascript; charset=utf-8'],
+  '/fx.js': [pub('fx.js'), 'application/javascript; charset=utf-8'],
+  '/img/world-dots.svg': [pub('img/world-dots.svg'), 'image/svg+xml'],
 };
 // Landing page screenshots (public/img), cached by browsers for a day.
 const IMAGES = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'public', 'img'))
@@ -1858,7 +1893,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (legalHtml[p]) return send(res, 200, withTheme(legalHtml[p], themeOf(user ? user.theme : cookies(req).theme)), HTML,
       { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
-    if (p === '/pricing') return redirect(res, '/home#pricing');
+    if (siteHtml[p]) return send(res, 200, withTheme(siteHtml[p], themeOf(user ? user.theme : cookies(req).theme)), HTML,
+      { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
+    if (p === '/sitemap.xml') return send(res, 200, sitemapXml, 'application/xml; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
+    if (p === '/robots.txt') return send(res, 200, robotsTxt, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     // Visitors who aren't logged in see the landing page; /home always shows it.
     if (p === '/home' || ((p === '/' || p === '/index.html') && !user)) {
       return send(res, 200, withTheme(landingHtml, themeOf(user ? user.theme : cookies(req).theme)), HTML,

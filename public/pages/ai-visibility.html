@@ -1,0 +1,108 @@
+<section class="page-hero ai-hero">
+  <div class="ai-hero-text">
+    <span class="eyebrow"><i class="dot"></i>AI visibility</span>
+    <h1>People ask AI now.<br><em>Is AI reading you?</em></h1>
+    <p class="lede">ChatGPT, Claude, Perplexity and Gemini answer questions with pages they've read. {{APP_NAME}} shows which AI reads your site, which pages it opens to answer people, and how many of those people come to you.</p>
+    <div class="hero-cta">
+      <a class="btn btn-primary btn-lg" href="/signup">Check your site free</a>
+      <a class="btn btn-ghost btn-lg" href="#rings">How it works <span aria-hidden="true">↓</span></a>
+    </div>
+  </div>
+  <div class="orbit" aria-hidden="true">
+    <div class="ring r1"><span class="planet p1"><b>ChatGPT</b></span><span class="planet p2"><b>Claude</b></span></div>
+    <div class="ring r2"><span class="planet p1"><b>Perplexity</b></span><span class="planet p2"><b>OAI search</b></span><span class="planet p3"><b>Claude search</b></span></div>
+    <div class="ring r3"><span class="planet p1"><b>GPTBot</b></span><span class="planet p2"><b>Gemini</b></span><span class="planet p3"><b>Meta AI</b></span><span class="planet p4"><b>Common Crawl</b></span></div>
+    <div class="sun"><img src="/logo.svg" alt="" width="34" height="34"><span>yoursite.com</span></div>
+  </div>
+</section>
+
+<section class="section" id="rings">
+  <div class="section-head" data-reveal>
+    <span class="kicker">Three kinds of AI visits</span>
+    <h2>Not every AI visit <em>means the same thing.</em></h2>
+    <p>We sort AI visits into three rings, so you know who's learning from you and who's quoting you right now.</p>
+  </div>
+  <div class="rings3">
+    <article data-reveal class="ring-card live"><span class="ring-dot"></span><h3>Live answers</h3><p>Someone asked an assistant a question, and it opened your page to answer. The closest thing to a recommendation.</p></article>
+    <article data-reveal class="ring-card search"><span class="ring-dot"></span><h3>AI search</h3><p>AI search engines reading your pages so they can show and link them in answers later.</p></article>
+    <article data-reveal class="ring-card train"><span class="ring-dot"></span><h3>Training</h3><p>Crawlers collecting pages to train AI models. They don't send visitors, and you may choose to block them.</p></article>
+  </div>
+  <div class="agents" data-reveal>
+    <table>
+      <thead><tr><th>Crawler</th><th>Belongs to</th><th>What it does</th></tr></thead>
+      <tbody>{{AI_AGENTS}}</tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section">
+  <div class="split">
+    <div data-reveal>
+      <span class="kicker">The AI journey</span>
+      <h2>From "AI read it" <em>to "they bought it."</em></h2>
+      <p class="split-p">One line, four steps: AI read your pages, opened them to answer people, those people visited, and some of them completed a goal. See which pages AI loves and which ones it reads but never sends anyone to.</p>
+    </div>
+    <ol class="journey" data-reveal>
+      <li><b>1,240</b><span>AI reads</span></li>
+      <li><b>318</b><span>Opened to answer</span></li>
+      <li><b>96</b><span>Visitors from AI</span></li>
+      <li><b>11</b><span>Goals completed</span></li>
+    </ol>
+  </div>
+  <p class="sample-note">Sample numbers.</p>
+</section>
+
+<section class="section">
+  <div class="checks">
+    <article data-reveal>
+      <span class="tile-tag">robots.txt check</span>
+      <h3>Can AI read your site?</h3>
+      <p>We read your robots.txt and show, crawler by crawler, who is allowed and who is blocked, often by a rule nobody remembers adding. We also check for an llms.txt file. Checked every 6 hours, or whenever you press "Check again".</p>
+    </article>
+    <article data-reveal>
+      <span class="tile-tag">Gone alert</span>
+      <h3>Know when an AI stops coming</h3>
+      <p>If a crawler that used to visit hasn't come for 14 days, you get an e-mail or Telegram message. It's usually a robots.txt change or a firewall, and easy to fix once you know.</p>
+    </article>
+    <article data-reveal>
+      <span class="tile-tag">AI traffic</span>
+      <h3>Visitors sent by AI assistants</h3>
+      <p>People who click a link in ChatGPT, Perplexity, Claude, Gemini or Copilot get their own channel, with the pages they land on and the goals they complete.</p>
+    </article>
+    <article data-reveal>
+      <span class="tile-tag">Server snippet</span>
+      <h3>Count the crawlers that skip JavaScript</h3>
+      <p>Most AI crawlers don't run JavaScript, so no tracking script can see them. A 3-line snippet for WordPress, Cloudflare Workers or Node.js reports their visits from your server. People are ignored, and nothing is counted twice.</p>
+    </article>
+  </div>
+  <div class="center-cta" data-reveal><img class="only-light" src="/img/f-ai-light.webp" width="1600" height="602" alt="The AI visibility report in the dashboard" loading="lazy"><img class="only-dark" src="/img/f-ai-dark.webp" width="1600" height="602" alt="The AI visibility report in dark mode" loading="lazy"></div>
+</section>
+
+<section class="section faq">
+  <div class="section-head" data-reveal>
+    <span class="kicker">FAQ</span>
+    <h2>AI questions.</h2>
+  </div>
+  <details data-reveal>
+    <summary>If I block GPTBot, will ChatGPT stop showing my site?</summary>
+    <p>Not necessarily. OpenAI uses separate crawlers: GPTBot for training, OAI-SearchBot for search and ChatGPT-User when someone's question needs your page. Each one has its own line in robots.txt, and our check shows all three.</p>
+  </details>
+  <details data-reveal>
+    <summary>Why don't AI crawlers show up as visitors?</summary>
+    <p>They're bots, not people. {{APP_NAME}} counts them on their own, so your visitor numbers stay honest and you still see every AI read.</p>
+  </details>
+  <details data-reveal>
+    <summary>What is llms.txt?</summary>
+    <p>An optional Markdown file at /llms.txt that tells AI what your site is about and which pages matter most. We show whether you have one.</p>
+  </details>
+  <details data-reveal>
+    <summary>Do I need to install anything extra?</summary>
+    <p>No. AI traffic and the robots.txt check work with the normal tracking script. The server snippet is optional, for counting crawlers that don't run JavaScript.</p>
+  </details>
+</section>
+
+<section class="final" data-reveal>
+  <h2>Find out what AI sees<br><em>on your website.</em></h2>
+  <a class="btn btn-light btn-lg" href="/signup">Start your free trial</a>
+  <p>{{TRIAL_DAYS}} days free · No credit card</p>
+</section>

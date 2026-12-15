@@ -928,5 +928,17 @@ test('pricing and policy pages', async () => {
     assert.equal(r.status, 200, p); assert.ok(r.data.includes(`<h1>${title}</h1>`), p);
     assert.ok(!r.data.includes('{{'), p);
   }
-  assert.equal((await req('/pricing')).location, '/home#pricing');
+  // The marketing pages: each one complete, with the shared nav marking where you are.
+  for (const [p, text] of [['/features', 'Find exactly where you lose people'], ['/ai-visibility', 'OAI-SearchBot'], ['/pricing', 'All plans, <em>side by side'],
+    ['/docs', 'data-404'], ['/changelog', "What's new"]]) {
+    const r = await req(p);
+    assert.equal(r.status, 200, p); assert.ok(r.data.includes(text), p); assert.doesNotMatch(r.data, /\{\{/, p);
+    assert.ok(r.data.includes(`href="${p}" aria-current="page"`), p);
+  }
+  assert.match((await req('/pricing')).data, /Up to 10 websites/);
+  const sitemap = await req('/sitemap.xml');
+  assert.match(sitemap.data, /<loc>https:\/\/stats\.example\.com\/ai-visibility<\/loc>/);
+  assert.match((await req('/robots.txt')).data, /Sitemap: https:\/\/stats\.example\.com\/sitemap\.xml/);
+  const tracker = await fetch(base + '/js/s.js').then(r => r.text());
+  assert.doesNotMatch(tracker, /^\s*\/\//m); assert.ok(require('node:zlib').gzipSync(tracker).length < 3000);
 });
