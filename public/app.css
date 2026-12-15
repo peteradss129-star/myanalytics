@@ -454,7 +454,7 @@ body.shared .view-only { display: inline-block; }
 body.shared #site { pointer-events: none; appearance: none; -webkit-appearance: none; background-image: none; }
 
 /* ---------- Site health ---------- */
-.health-pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-weight: 600; text-decoration: none; font-size: 13px; }
+.health-pill { display: inline-flex; align-self: flex-start; width: fit-content; align-items: center; gap: 7px; padding: 3px 10px; margin-top: 10px; letter-spacing: 0; text-transform: none; white-space: nowrap; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-weight: 600; text-decoration: none; font-size: 12px; }
 .health-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
 .health-pill.warn .dot { background: #E0A100; }
 .health-pill.down { border-color: var(--bad); color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--card)); }

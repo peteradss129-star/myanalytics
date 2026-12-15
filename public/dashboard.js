@@ -66,8 +66,8 @@
     prop: null, funnels: [], funnel: null, editingFunnel: false, tv: qs.get('tv') === '1' };
   try { const f = JSON.parse(qs.get('filters') || '{}'); if (f && typeof f === 'object') state.filters = f; } catch {}
   {
-    const p = PRESETS.find(x => x.key === (qs.get('period') || '7d'));
-    const r = p ? p.range(today()) : PRESETS[2].range(today());
+    const p = PRESETS.find(x => x.key === (qs.get('period') || 'today'));
+    const r = p ? p.range(today()) : PRESETS[0].range(today());
     const valid = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
     state.from = valid(qs.get('from')) ? qs.get('from') : r[0];
     state.to = valid(qs.get('to')) ? qs.get('to') : r[1];
@@ -77,7 +77,7 @@
     const p = new URLSearchParams();
     if (state.site) p.set('site', state.site);
     const preset = currentPreset();
-    if (preset) { if (preset.key !== '7d') p.set('period', preset.key); }
+    if (preset) { if (preset.key !== 'today') p.set('period', preset.key); }
     else { p.set('from', state.from); p.set('to', state.to); }
     if (Object.keys(state.filters).length) p.set('filters', JSON.stringify(state.filters));
     if (state.metric !== 'visitors') p.set('metric', state.metric);
@@ -1255,8 +1255,8 @@ app.use((req, res, next) => {
     const pill = $('health-pill');
     pill.classList.remove('hidden', 'up', 'warn', 'down');
     pill.classList.add(h.status === 'unknown' ? 'up' : h.status);
-    $('health-pill-text').textContent = h.status === 'down' ? 'Site down' : h.status === 'warn'
-      ? `${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}` : h.status === 'up' ? 'Site up' : 'Checking…';
+    $('health-pill-text').textContent = h.status === 'down' ? 'Website down' : h.status === 'warn'
+      ? `Online · ${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}` : h.status === 'up' ? 'Website online' : 'Checking website…';
     $('health-checked').textContent = h.checked_at ? 'Checked ' + ago(h.checked_at) + ' · every 5 min' : '';
 
     const st = $('health-status'); st.textContent = '';
