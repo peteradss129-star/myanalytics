@@ -180,9 +180,83 @@ button.danger:not(.ghost) { background: var(--bad); border-color: var(--bad); co
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
 main { margin-top: 16px; transition: opacity .2s; }
 main.loading { opacity: .55; }
-.add-site { margin-top: 16px; }
-.inline-form { display: flex; gap: 8px; margin-top: 12px; }
-.inline-form input { flex: 1; }
+
+/* Setup banner: shown until the site sends its first visit */
+.setup-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 0; padding: 10px 12px 10px 16px;
+  border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: linear-gradient(90deg, var(--wash-strong), var(--wash) 60%, var(--card)); }
+.sb-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--wash-strong); flex: none; }
+.sb-text { flex: 1; min-width: 200px; font-size: 14px; }
+
+/* Setup wizard */
+body.wiz-open { overflow: hidden; }
+.wiz-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px;
+  background: color-mix(in srgb, var(--bg) 55%, rgba(10, 8, 6, .55)); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); overflow-y: auto; }
+.wiz { position: relative; width: min(680px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 22px;
+  padding: 26px 28px 22px; box-shadow: 0 30px 80px rgba(20, 12, 6, .28); overflow: hidden; animation: wiz-in .25s ease-out; }
+@keyframes wiz-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+.wiz::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: linear-gradient(90deg, var(--accent), #E0A100, var(--good)); }
+.wiz-close { position: absolute; top: 14px; right: 14px; width: 34px; height: 34px; padding: 0; font-size: 20px; line-height: 1; }
+.wiz h2 { font-size: 21px; margin: 0 0 6px; letter-spacing: -.01em; outline: none; }
+.wiz-name { color: var(--accent); }
+.wiz-steps { list-style: none; display: flex; gap: 6px; padding: 0; margin: 0 40px 22px 0; counter-reset: s; }
+.wiz-steps li { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); flex: 1; }
+.wiz-steps li:not(:last-child)::after { content: ""; flex: 1; height: 2px; border-radius: 2px; background: var(--line); margin-right: 6px; }
+.wiz-steps span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  border: 2px solid var(--line); font-size: 12.5px; background: var(--card); }
+.wiz-steps li.on { color: var(--text); }
+.wiz-steps li.on span { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.wiz-steps li.done span { border-color: var(--good); background: var(--good); color: #fff; font-size: 0; }
+.wiz-steps li.done span::before { content: "✓"; font-size: 13px; }
+.wiz-steps li.done::after { background: var(--good); }
+.wiz-domain { display: flex; gap: 8px; margin-top: 16px; }
+.wiz-domain input { flex: 1; font-size: 17px; padding: 12px 16px; border-radius: 14px; }
+.wiz-domain button { padding: 0 22px; font-size: 15px; }
+.wiz-reach { font-size: 13.5px; color: var(--muted); margin: 2px 0 12px; min-height: 1.4em; }
+.wiz-reach.ok { color: var(--good); }
+.wiz-reach.warn { color: var(--warn, #B07A00); }
+.wiz-label { font-size: 13px; font-weight: 650; margin: 18px 0 8px; }
+.wiz-platforms { display: flex; flex-wrap: wrap; gap: 6px; }
+.wiz-plat { padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.wiz-plat.on { color: var(--text); border-color: var(--accent); background: var(--wash); }
+.wiz-howto { margin: 12px 0 0; padding: 12px 14px 12px 34px; background: var(--raise); border: 1px solid var(--line); border-radius: 12px; font-size: 14px; line-height: 1.55; }
+.wiz-howto li + li { margin-top: 4px; }
+.wiz-dev { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13.5px; margin: 14px 0 0; }
+.wiz-share { font-weight: 600; text-decoration: none; }
+.wiz-share.wa::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #25D366; margin-right: 6px; vertical-align: 1px; }
+.wiz-foot { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.wiz-foot .spacer { flex: 1; }
+.wiz-result { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--raise); margin-top: 10px; }
+.wr-icon { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 800; font-size: 19px; color: #fff; background: var(--muted); }
+.wr-body { min-width: 0; }
+.wr-body b { font-size: 16px; display: block; margin: 8px 0 6px; }
+.wr-body p { margin: 0 0 6px; font-size: 14px; color: var(--muted); line-height: 1.5; }
+.wr-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.ghost-link { font-weight: 600; font-size: 14px; }
+.wiz-result.ok { background: color-mix(in srgb, var(--good) 9%, var(--card)); border-color: color-mix(in srgb, var(--good) 40%, var(--line)); }
+.wiz-result.ok .wr-icon { background: var(--good); animation: pop .4s cubic-bezier(.3, 1.6, .5, 1); }
+.wiz-result.wait { background: color-mix(in srgb, #E0A100 9%, var(--card)); border-color: color-mix(in srgb, #E0A100 40%, var(--line)); }
+.wiz-result.wait .wr-icon { background: var(--warn, #B07A00); }
+.wiz-result.bad { background: color-mix(in srgb, var(--bad) 7%, var(--card)); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.wiz-result.bad .wr-icon { background: var(--bad); }
+.wiz-result.check .wr-icon { background: transparent; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pop { from { transform: scale(.3); } }
+.confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.confetti i { position: absolute; top: -12px; width: 8px; height: 12px; border-radius: 2px; animation: fall linear forwards; }
+@keyframes fall { to { transform: translate(var(--x), 720px) rotate(var(--r)); opacity: .2; } }
+@media (max-width: 600px) {
+  .wiz-backdrop { padding: 0; place-items: end stretch; }
+  .wiz { border-radius: 22px 22px 0 0; padding: 22px 18px 18px; max-height: 94vh; overflow-y: auto; }
+  .wiz-steps li { font-size: 0; gap: 0; }
+  .wiz-steps li.on { font-size: 13px; gap: 8px; }
+  .wiz-domain { flex-direction: column; }
+  .wiz-domain button { padding: 12px; }
+  .wiz-foot { flex-wrap: wrap; }
+  .wiz-foot .primary { flex: 1 1 100%; order: -1; }
+  .wiz-foot .spacer { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .wiz, .wiz-result.ok .wr-icon { animation: none; } }
 
 /* KPI strip: each tile picks the metric drawn in the chart */
 .overview { position: relative; padding: 8px; }
@@ -451,7 +525,7 @@ body.tv .lh-now-dot { width: 16px; height: 16px; margin: -8px 0 0 -8px; }
 @media (max-width: 900px) { .owner-cards { grid-template-columns: 1fr; } }
 
 /* Shared (view-only) dashboard: no account, no editing. */
-body.shared .account, body.shared #add-site-btn, body.shared .health-pill, body.shared .setup, body.shared .owner-cards,
+body.shared .account, body.shared #add-site-btn, body.shared .setup-banner, body.shared .health-pill, body.shared .setup, body.shared .owner-cards,
 body.shared .funnel-admin { display: none !important; }
 body.shared .view-only { display: inline-block; }
 body.shared #site { pointer-events: none; appearance: none; -webkit-appearance: none; background-image: none; }
@@ -583,3 +657,5 @@ body.shared #site { pointer-events: none; appearance: none; -webkit-appearance: 
   .link-stats { justify-content: space-between; gap: 8px; }
   .speed-pages th:nth-child(n+3) { width: 92px; }
 }
+.setup-actions #site-status { flex: 1; }
+#wiz-snippet { white-space: pre-wrap; word-break: break-all; }

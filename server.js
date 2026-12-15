@@ -209,6 +209,8 @@ db.exec(`
   // Secret for the read-only shared dashboard link; NULL = not shared.
   const cols = new Set(db.prepare('PRAGMA table_info(sites)').all().map(c => c.name));
   if (!cols.has('share_token')) db.exec('ALTER TABLE sites ADD COLUMN share_token TEXT');
+  // When the "one step left" email went out for a site whose code never connected.
+  if (!cols.has('setup_reminded')) db.exec('ALTER TABLE sites ADD COLUMN setup_reminded INTEGER');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sites_share ON sites(share_token)');
 }
 {
@@ -1238,6 +1240,7 @@ function stats(domain, q) {
     domain, from: new Date(start + tzo * 60_000).toISOString().slice(0, 10),
     to: new Date(end + tzo * 60_000).toISOString().slice(0, 10), days, bucket, filters,
     ...now, changes,
+    installed: !!db.prepare('SELECT 1 FROM events WHERE domain = ? LIMIT 1').get(domain),
     realtime: db.prepare(`SELECT COUNT(DISTINCT visitor_id) AS n FROM events WHERE domain = ? AND ts >= ?`)
       .get(domain, Date.now() - 5 * 60_000).n,
     series,
@@ -1446,6 +1449,44 @@ function healthInfo(domain) {
   };
 }
 
+// ---------- Setup wizard: is the code connected? ----------
+const INSTALL_HINTS = {
+  cache: 'Your site uses a cache, so visitors may still get the old page without the code. Clear the cache (in your cache plugin, hosting panel or Cloudflare), then test again.',
+  gtm: 'Your site uses Google Tag Manager. If you added the code there, publish the GTM container: the code then loads after the page, so we look for a visit instead.',
+};
+function siteVisits(domain) {
+  const r = db.prepare("SELECT COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last FROM events WHERE domain = ? AND name = 'pageview'").get(domain);
+  return { visits: r.n, first_at: r.first, last_at: r.last };
+}
+const installChecks = new Map();   // domain -> { at, promise }: one home-page fetch per site every 5 s
+async function installCheck(domain, { quick = false, checkOpts = {} } = {}) {
+  const v = siteVisits(domain);
+  if (quick) return { ...v, connected: v.visits > 0 };
+  let c = installChecks.get(domain);
+  if (!c || Date.now() - c.at > 5000) {
+    c = { at: Date.now(), promise: monitor.checkInstall(domain, checkOpts) };
+    installChecks.set(domain, c);
+  }
+  const r = await c.promise;
+  return { ...v, connected: v.visits > 0, ...r, hints: r.hints.map(h => INSTALL_HINTS[h]).filter(Boolean) };
+}
+
+// A day after a site was added with no visit yet, its owner gets one "one step left" email.
+async function checkSetupReminders(now = Date.now()) {
+  const due = db.prepare(`SELECT domain FROM sites s WHERE user_id IS NOT NULL AND setup_reminded IS NULL
+    AND created_at <= ? AND created_at > ? AND NOT EXISTS (SELECT 1 FROM events e WHERE e.domain = s.domain)`)
+    .all(now - DAY, now - 7 * DAY).map(r => r.domain);
+  for (const domain of due) {
+    db.prepare('UPDATE sites SET setup_reminded = ? WHERE domain = ?').run(now, domain);
+    await notifyOwner(domain, `One step left: connect ${domain}`, [
+      `One step left for ${domain}`,
+      `You added ${domain} yesterday, but we haven't seen a visit yet, so the tracking code probably isn't on the site.`,
+      'It takes about 2 minutes: copy the code, paste it into your site (we show where for WordPress, Shopify, Wix and more), then press "Test installation".',
+    ], `${BASE_URL}/?site=${encodeURIComponent(domain)}&setup=1`);
+  }
+  return due;
+}
+
 const ACCESS_EVERY_MS = 6 * 60 * 60_000;
 let lastGoneCheck = 0;
 async function checkAllSites() {
@@ -1460,6 +1501,7 @@ async function checkAllSites() {
       if (gone) await checkAiGone(d, now).catch(e => console.error('[ai gone]', d, e.message));
     }));
   }
+  if (gone) await checkSetupReminders(now).catch(e => console.error('[setup reminder]', e.message));
 }
 
 // ---------- HTTP ----------
@@ -1702,6 +1744,12 @@ const server = http.createServer(async (req, res) => {
         }
       }
       // Can AI read the site (robots.txt / llms.txt)? POST checks again, at most every 30 s.
+      if (p === '/api/install-check' && req.method === 'POST') {
+        const body = (await readJson(req)) || {};
+        const domain = String(body.site || '').toLowerCase();
+        if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+        return json(res, 200, await installCheck(domain, { quick: !!body.quick }));
+      }
       if (p === '/api/ai-access' && req.method === 'POST') {
         const domain = String(((await readJson(req)) || {}).site || '').toLowerCase();
         if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
@@ -1741,4 +1789,4 @@ if (require.main === module) {
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };
+module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, installCheck, checkSetupReminders, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };

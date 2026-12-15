@@ -1309,6 +1309,7 @@
       renderAi(d);
       renderSpeed(d);
       renderFrustration(d);
+      renderSetupBanner(d);
       if (state.tv && !document.body.classList.contains('tv')) setTv(true);
       pollLive();
       $('site-status').textContent = d.pageviews || Object.keys(state.filters).length ? ''
@@ -1321,19 +1322,218 @@
   function refresh() { renderRange(); renderChips(); saveUrl(); load(); }
 
   // ---------- Sites ----------
-  function showAddSite(show, required) {
-    $('add-site').classList.toggle('hidden', !show);
-    $('add-site-cancel').classList.toggle('hidden', !!required);
-    $('add-site-error').textContent = '';
-    if (show) $('new-domain').focus();
+  // ---------- Setup wizard: website → code → test ----------
+  const PLATFORMS = [
+    ['wordpress', 'WordPress', ['Install the free plugin “WPCode” (Plugins → Add New → search “WPCode”).',
+      'Open Code Snippets → Header & Footer.', 'Paste the code into the Header box and press Save.',
+      'Using a cache plugin (LiteSpeed, WP Rocket…)? Clear its cache.']],
+    ['shopify', 'Shopify', ['Online Store → Themes → “…” next to Customize → Edit code.',
+      'Open layout/theme.liquid.', 'Paste the code just above </head> and press Save.']],
+    ['wix', 'Wix', ['Site dashboard → Settings → Custom code (under Advanced).',
+      'Press “+ Add Custom Code”, paste the code, choose “All pages” and “Head”.',
+      'Press Apply. Wix needs a Premium plan and a connected domain for this.']],
+    ['webflow', 'Webflow', ['Site settings → Custom code.', 'Paste the code into “Head code” and press Save.',
+      'Publish the site: the code only goes live after publishing.']],
+    ['blogger', 'Blogger', ['Theme → ▾ next to Customize → Edit HTML.',
+      'Find <head> near the top and paste the code on the line just below it.', 'Press Save.']],
+    ['squarespace', 'Squarespace', ['Settings → Advanced → Code injection.',
+      'Paste the code into Header and press Save. (Needs a Business plan or higher.)']],
+    ['html', 'Custom / HTML', ['Open the HTML file or layout template that every page uses.',
+      'Paste the code just before </head>.', 'Upload or deploy the change.',
+      'React, Next.js or Vue: put it in index.html or the <head> of your root layout.']],
+  ];
+  const wiz = { site: '', step: 1, platform: 'wordpress', poll: null, required: false, done: false };
+  const snippetFor = site => `<script defer data-domain="${site}" src="${location.origin}/js/s.js"></script>`;
+
+  function wizStep(n) {
+    wiz.step = n;
+    document.querySelectorAll('.wiz-pane').forEach(p => { p.hidden = Number(p.dataset.pane) !== n; });
+    document.querySelectorAll('#wiz-steps li').forEach(li => {
+      const s = Number(li.dataset.s);
+      li.classList.toggle('on', s === n); li.classList.toggle('done', s < n);
+      if (s === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+    stopPoll();
+    if (n === 1) { $('add-site-error').textContent = ''; setTimeout(() => $('new-domain').focus(), 30); }
+    if (n === 2) renderWizCode();
+    if (n === 3) runTest();
   }
+  function openWizard(step, site) {
+    wiz.site = site || ''; wiz.done = false;
+    wiz.required = step === 1 && !$('site').options.length;
+    $('wiz-close').classList.toggle('hidden', wiz.required);
+    $('wizard').classList.remove('hidden');
+    document.body.classList.add('wiz-open');
+    wizStep(step);
+    if (step > 1) $('wizard').querySelector('.wiz-pane:not([hidden]) h2').focus?.();
+  }
+  function closeWizard() {
+    if (wiz.required) return;
+    stopPoll();
+    $('wizard').classList.add('hidden');
+    document.body.classList.remove('wiz-open');
+    if (wiz.done) load();
+  }
+  function showAddSite(show, required) {
+    if (!show) return closeWizard();
+    openWizard(1);
+    wiz.required = !!required;
+    $('wiz-close').classList.toggle('hidden', !!required);
+  }
+
+  function renderPlatforms() {
+    const box = $('wiz-platforms'); box.textContent = '';
+    for (const [k, name] of PLATFORMS) {
+      const b = el('button', 'wiz-plat' + (k === wiz.platform ? ' on' : ''), name);
+      b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === wiz.platform));
+      b.addEventListener('click', () => { wiz.platform = k; renderPlatforms(); });
+      box.appendChild(b);
+    }
+    const ol = $('wiz-howto'); ol.textContent = '';
+    for (const line of PLATFORMS.find(p => p[0] === wiz.platform)[2]) ol.appendChild(el('li', null, line));
+  }
+  function renderWizCode() {
+    const code = snippetFor(wiz.site);
+    document.querySelectorAll('.wiz-name').forEach(n => { n.textContent = wiz.site; });
+    $('wiz-snippet').textContent = code;
+    renderPlatforms();
+    const msg = `Hi! Please add this analytics code to the <head> of every page of ${wiz.site}:\n\n${code}\n\nIt's one line and doesn't slow the site down. Thanks!`;
+    $('wiz-wa').href = 'https://wa.me/?text=' + encodeURIComponent(msg);
+    $('wiz-mail').href = `mailto:?subject=${encodeURIComponent('Analytics code for ' + wiz.site)}&body=${encodeURIComponent(msg)}`;
+    // Check the site opens and guess what it's built with, to open the right instructions.
+    const reach = $('wiz-reach'); reach.className = 'wiz-reach'; reach.textContent = `Checking ${wiz.site}…`;
+    const site = wiz.site;
+    api('/api/install-check', { method: 'POST', body: JSON.stringify({ site }) }).then(r => {
+      if (site !== wiz.site) return;
+      if (!r.reach.ok) {
+        reach.className = 'wiz-reach warn';
+        reach.textContent = `We couldn't open ${site}: ${r.reach.title}. You can still add the code. Check the address is right.`;
+        return;
+      }
+      const name = r.platform && PLATFORMS.find(p => p[0] === r.platform);
+      reach.className = 'wiz-reach ok';
+      reach.textContent = `✓ ${site} opens` + (name ? ` · looks like ${name[1]}` : '') + (r.code === 'found' ? ' · code already found' : '');
+      if (name) { wiz.platform = r.platform; renderPlatforms(); }
+    }).catch(() => { reach.textContent = ''; });
+  }
+  $('wiz-copy').addEventListener('click', () => {
+    navigator.clipboard.writeText($('wiz-snippet').textContent).then(() => {
+      $('wiz-copy').textContent = 'Copied'; setTimeout(() => { $('wiz-copy').textContent = 'Copy'; }, 1500);
+    });
+  });
+
+  // Step 3: look for the tag on the home page, then keep watching for the first visit.
+  function stopPoll() { clearTimeout(wiz.poll); wiz.poll = null; }
+  function resultBox(kind, title, lines = [], actions = []) {
+    const box = $('wiz-result'); box.textContent = '';
+    box.className = 'wiz-result ' + kind;
+    const icon = el('span', 'wr-icon', { ok: '✓', wait: '…', bad: '!', check: '' }[kind]); icon.setAttribute('aria-hidden', 'true');
+    const body = el('div', 'wr-body');
+    body.appendChild(el('b', null, title));
+    for (const l of lines) body.appendChild(el('p', null, l));
+    if (actions.length) { const a = el('div', 'wr-actions'); actions.forEach(x => a.appendChild(x)); body.appendChild(a); }
+    box.append(icon, body);
+  }
+  const openSiteBtn = () => { const a = el('a', 'ghost-link', `Open ${wiz.site} ↗`); a.href = `https://${wiz.site}/`; a.target = '_blank'; a.rel = 'noopener'; return a; };
+  function connected(r) {
+    stopPoll(); wiz.done = true;
+    const go = el('button', 'primary', 'Open dashboard'); go.type = 'button';
+    go.addEventListener('click', () => { wiz.required = false; closeWizard(); });
+    resultBox('ok', `Connected! ${r.visits === 1 ? 'The first visit is in.' : r.visits + ' visits so far.'}`,
+      [`${wiz.site} is sending data. Visitors, pages and sources show up on your dashboard as they come in.`], [go]);
+    document.querySelector('[data-pane="3"] .wiz-foot').classList.add('hidden');
+    document.querySelectorAll('#wiz-steps li').forEach(li => { li.classList.remove('on'); li.classList.add('done'); });
+    document.querySelectorAll('.wiz-later').forEach(b => b.classList.add('hidden'));
+    $('setup-banner').classList.add('hidden');
+    confetti();
+  }
+  function watch() {
+    stopPoll();
+    const site = wiz.site, started = Date.now();
+    const tick = () => {
+      if (wiz.step !== 3 || site !== wiz.site || $('wizard').classList.contains('hidden')) return;
+      api('/api/install-check', { method: 'POST', body: JSON.stringify({ site, quick: true }) }).then(r => {
+        if (r.connected) return connected(r);
+        if (Date.now() - started < 10 * 60_000) wiz.poll = setTimeout(tick, 4000);
+      }).catch(() => { wiz.poll = setTimeout(tick, 8000); });
+    };
+    wiz.poll = setTimeout(tick, 4000);
+  }
+  function runTest() {
+    document.querySelector('[data-pane="3"] .wiz-foot').classList.remove('hidden'); $('wiz-test').disabled = true;
+    document.querySelectorAll('.wiz-later').forEach(b => b.classList.remove('hidden'));
+    resultBox('check', `Checking ${wiz.site}…`, ['Opening your home page and looking for the code.']);
+    const site = wiz.site;
+    api('/api/install-check', { method: 'POST', body: JSON.stringify({ site }) }).then(r => {
+      if (site !== wiz.site) return;
+      $('wiz-test').disabled = false;
+      if (r.connected) return connected(r);
+      const steps = el('button', 'ghost', 'See the steps again'); steps.type = 'button';
+      steps.addEventListener('click', () => wizStep(2));
+      const waiting = 'Watching for the first visit… this updates by itself.';
+      if (!r.reach.ok) resultBox('bad', `We couldn't open ${site}`, [`${r.reach.title}. ${r.reach.detail || ''}`.trim(),
+        'If the site is new or behind a login, open it in your browser once: as soon as a visit arrives this turns green.', waiting], [openSiteBtn()]);
+      else if (r.code === 'found') resultBox('wait', `Code found on ${site}. Waiting for the first visit`,
+        ['Open your site in a new tab: your own visit counts and turns this green in a few seconds.', waiting], [openSiteBtn()]);
+      else if (r.code === 'mismatch') resultBox('bad', 'The code is there, but for another website',
+        [r.found_domain ? `It says data-domain="${r.found_domain}", but it should be "${site}".` : `The data-domain part is missing. It should be data-domain="${site}".`,
+          'Copy the code again from step 2 and replace the old one.'], [steps]);
+      else if (r.code === 'escaped') resultBox('bad', 'The code shows up as text on your page',
+        ['It was pasted into a normal text block, so visitors see it instead of the browser running it.',
+          'Remove it there and paste it into your site\'s custom code / HTML head setting instead.'], [steps]);
+      else resultBox('bad', `Code not found on ${site}`,
+        [...(r.hints.length ? r.hints : ['Check that you saved (and published) the change, and that it went into the <head> of every page.']), waiting],
+        [steps, openSiteBtn()]);
+      watch();
+    }).catch(err => { $('wiz-test').disabled = false; resultBox('bad', 'The test could not run', [err.message]); });
+  }
+
+  function confetti() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = el('div', 'confetti'); box.setAttribute('aria-hidden', 'true');
+    const colors = ['var(--accent)', 'var(--good)', '#E0A100', '#5B9BEA', '#B06AD9'];
+    for (let i = 0; i < 70; i++) {
+      const c = el('i');
+      c.style.left = Math.random() * 100 + '%';
+      c.style.background = colors[i % colors.length];
+      c.style.animationDelay = Math.random() * .35 + 's';
+      c.style.animationDuration = 1.4 + Math.random() * 1.2 + 's';
+      c.style.setProperty('--x', (Math.random() * 160 - 80) + 'px');
+      c.style.setProperty('--r', (Math.random() * 720 - 360) + 'deg');
+      box.appendChild(c);
+    }
+    document.querySelector('.wiz').appendChild(box);
+    setTimeout(() => box.remove(), 3200);
+  }
+
+  $('wiz-close').addEventListener('click', closeWizard);
+  document.querySelectorAll('.wiz-later').forEach(b => b.addEventListener('click', () => { wiz.required = false; closeWizard(); }));
+  $('wiz-next').addEventListener('click', () => wizStep(3));
+  $('wiz-back').addEventListener('click', () => wizStep(2));
+  $('wiz-test').addEventListener('click', runTest);
+  $('wizard').addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeWizard(); return; }
+    if (e.key !== 'Tab') return;   // keep focus inside the dialog
+    const f = [...$('wizard').querySelectorAll('button, a[href], input')].filter(x => x.offsetParent && !x.disabled);
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  });
+  $('setup-test').addEventListener('click', () => openWizard(3, state.site));
+  $('banner-test').addEventListener('click', () => openWizard(3, state.site));
+  $('banner-code').addEventListener('click', () => openWizard(2, state.site));
+  function renderSetupBanner(d) {
+    const show = !SHARE && d.installed === false;
+    $('setup-banner').classList.toggle('hidden', !show);
+    if (show) $('setup-banner-site').textContent = `· ${state.site} hasn't sent a visit yet`;
+  }
+
   function loadSites(select) {
     return api('/api/sites').then(sites => {
       const sel = $('site'); sel.textContent = '';
       const none = !sites.length;
       ['stats', 'toolbar', 'chips'].forEach(id => $(id).classList.toggle('hidden', none));
       if (none) { state.site = ''; showAddSite(true, true); return; }
-      showAddSite(false);
       for (const s of sites) { const o = el('option', null, s); o.value = s; sel.appendChild(o); }
       const want = select || state.site;
       state.site = sites.includes(want) ? want : sites[0];
@@ -1348,12 +1548,18 @@
     loadFunnels().then(refresh);
   });
   $('add-site-btn').addEventListener('click', () => showAddSite(true));
-  $('add-site-cancel').addEventListener('click', () => showAddSite(false));
   $('add-site-form').addEventListener('submit', e => {
     e.preventDefault();
+    $('add-site-submit').disabled = true;
     api('/api/sites', { method: 'POST', body: JSON.stringify({ domain: $('new-domain').value }) })
-      .then(d => { $('new-domain').value = ''; localStorage.setItem('site', d.domain); state.filters = {}; return loadSites(d.domain); })
-      .catch(err => { $('add-site-error').textContent = err.message; });
+      .then(d => {
+        $('new-domain').value = ''; localStorage.setItem('site', d.domain); state.filters = {};
+        wiz.site = d.domain; wiz.required = false; $('wiz-close').classList.remove('hidden');
+        wizStep(2);
+        return loadSites(d.domain);
+      })
+      .catch(err => { $('add-site-error').textContent = err.message; })
+      .finally(() => { $('add-site-submit').disabled = false; });
   });
   $('delete-site').addEventListener('click', () => {
     const site = state.site;
@@ -1557,7 +1763,8 @@ app.use((req, res, next) => {
     document.title = SHARED_SITE + ' · ' + document.title;
     loadFunnels().then(refresh);
   } else {
-    window.Account.me.then(() => loadSites());
+    // ?setup=1 (from the "one step left" email) opens the wizard on the code step.
+    window.Account.me.then(() => loadSites()).then(() => { if (qs.get('setup') === '1' && state.site) openWizard(2, state.site); });
   }
   // Keep live numbers fresh while the range includes today.
   setInterval(() => { if (!document.hidden && state.to >= today() && $('range-menu').classList.contains('hidden')) load(); }, 30000);

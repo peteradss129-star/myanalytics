@@ -772,3 +772,53 @@ test('password reset by email', async () => {
     mailer.send = realSend;
   }
 });
+
+test('setup wizard: install check and the one-step-left reminder', async () => {
+  const http = require('node:http');
+  const monitor = require('../monitor');
+  const { installCheck, checkSetupReminders, db } = require('../server');
+  resetRateLimits();
+  const dana = (await req('/api/signup', { method: 'POST', body: { email: 'dana@example.com', password: 'dana-password' } })).cookie;
+  let html = '';
+  const site = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html' }); r.end(html); });
+  await new Promise(r => site.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${site.address().port}/`;
+  const check = () => monitor.checkInstall('setup.com', { allowPrivate: true, url });
+  try {
+    html = '<!doctype html><head><link href="/wp-content/x.css"><script defer data-domain="www.setup.com" src="https://stats.example.com/js/s.js"></script></head>';
+    let r = await check();
+    assert.equal(r.code, 'found'); assert.equal(r.platform, 'wordpress');
+    html = '<html><head><script defer data-domain="other.com" src="https://stats.example.com/js/s.js"></script><script src="https://cdn.shopify.com/a.js"></script>';
+    r = await check(); assert.equal(r.code, 'mismatch'); assert.equal(r.found_domain, 'other.com'); assert.equal(r.platform, 'shopify');
+    html = '<html><body><p>&lt;script defer data-domain="setup.com" src="https://stats.example.com/js/s.js"&gt;&lt;/script&gt;</p>';
+    assert.equal((await check()).code, 'escaped');
+    html = '<html><head><script src="/script.js"></script><!-- LiteSpeed Cache --></head>';   // someone else's /script.js
+    r = await check(); assert.equal(r.code, 'missing'); assert.deepEqual(r.hints, ['cache']);
+    assert.equal((await monitor.checkInstall('setup.com', { url })).reach.ok, false);       // private address refused
+
+    assert.equal((await req('/api/sites', { method: 'POST', cookie: dana, body: { domain: 'setup.com' } })).status, 201);
+    const quick = () => req('/api/install-check', { method: 'POST', cookie: dana, body: { site: 'setup.com', quick: true } });
+    assert.deepEqual((await quick()).data, { visits: 0, first_at: null, last_at: null, connected: false });
+    assert.equal((await req('/api/stats?site=setup.com', { cookie: dana })).data.installed, false);
+    const full = await installCheck('setup.com', { checkOpts: { allowPrivate: true, url } });
+    assert.equal(full.code, 'missing'); assert.match(full.hints[0], /cache/i);
+    assert.equal((await req('/api/install-check', { method: 'POST', cookie: await carolCookie(), body: { site: 'setup.com' } })).status, 404);
+
+    // A day later with no visit: one reminder, never twice.
+    db.prepare('UPDATE sites SET created_at = ? WHERE domain = ?').run(Date.now() - 2 * 864e5, 'setup.com');
+    const sent = [];
+    const orig = mailer.send; mailer.send = async m => { sent.push(m); return 'log'; };
+    try {
+      assert.ok((await checkSetupReminders()).includes('setup.com'));
+      assert.ok(!(await checkSetupReminders()).includes('setup.com'));
+      const mine = sent.filter(m => /setup\.com/.test(m.subject));
+      assert.equal(mine.length, 1); assert.match(mine[0].subject, /One step left/); assert.match(mine[0].text, /setup=1/);
+    } finally { mailer.send = orig; }
+
+    await event('setup.com');
+    const after = (await quick()).data;
+    assert.equal(after.connected, true); assert.equal(after.visits, 1);
+    assert.equal((await req('/api/stats?site=setup.com', { cookie: dana })).data.installed, true);
+    await req('/api/sites?domain=setup.com', { method: 'DELETE', cookie: dana });
+  } finally { site.close(); }
+});

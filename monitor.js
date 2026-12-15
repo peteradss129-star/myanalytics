@@ -236,4 +236,46 @@ async function checkAiAccess(domain, { allowPrivate = false, base = `https://${d
   return out;
 }
 
-module.exports = { checkSite, checkAiAccess, parseRobots, robotsVerdict, AI_AGENTS, isPrivate, explainError, explainStatus };
+// ---------- Is the tracking code installed? ----------
+// Opens the home page and looks for the tag, so the setup wizard can say exactly what is wrong.
+const PLATFORMS = [
+  ['wordpress', /wp-content|wp-includes|<meta[^>]+generator[^>]+WordPress/i],
+  ['shopify', /cdn\.shopify\.com|Shopify\.theme/i],
+  ['wix', /static\.wixstatic\.com|static\.parastorage\.com|wix-warmup-data/i],
+  ['webflow', /data-wf-site|assets\.website-files\.com|webflow\.js/i],
+  ['blogger', /<meta[^>]+generator[^>]+Blogger|blogger\.com\/static|\.blogspot\.com/i],
+  ['squarespace', /static1\.squarespace\.com|Static\.SQUARESPACE_CONTEXT/i],
+];
+const CACHE_RE = /wp-super-cache|W3 Total Cache|litespeed|wp-rocket|WP Fastest Cache|autoptimize|Cache Enabler|breeze/i;
+const attr = (tag, name) => { const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i')); return m ? m[1] : null; };
+
+// { reach: { ok, title?, detail? }, platform, code: 'found'|'mismatch'|'escaped'|'missing'|'unknown', found_domain?, hints: [] }
+async function checkInstall(domain, { allowPrivate = false, url = `https://${domain}/` } = {}) {
+  let res;
+  try { res = await fetchFollow(url, allowPrivate); } catch (e) {
+    return { reach: { ok: false, ...explainError(e, new URL(url).hostname) }, platform: null, code: 'unknown', hints: [] };
+  }
+  const bad = explainStatus(res.status);
+  if (bad) return { reach: { ok: false, ...bad }, platform: null, code: 'unknown', hints: [] };
+  const html = res.body || '';
+  const platform = (PLATFORMS.find(([, re]) => re.test(html)) || [null])[0];
+  // Our tag: src ends in /js/s.js, or the older /script.js with a data-domain attribute.
+  const tags = [...html.matchAll(/<script\b[^>]*>/gi)].map(m => m[0]).filter(t => {
+    const src = attr(t, 'src') || '';
+    return /\/js\/s\.js(\?|$)/.test(src) || (/\/script\.js(\?|$)/.test(src) && attr(t, 'data-domain') != null);
+  });
+  const out = { reach: { ok: true }, platform, code: 'missing', hints: [] };
+  if (tags.length) {
+    const doms = tags.map(t => (attr(t, 'data-domain') || '').toLowerCase().trim());
+    if (doms.some(d => d.split(',').map(x => x.trim().replace(/^www\./, '')).includes(domain))) out.code = 'found';
+    else { out.code = 'mismatch'; out.found_domain = doms.find(Boolean) || ''; }
+    return out;
+  }
+  if (/&lt;script[^<]{0,300}(\/js\/s\.js|data-domain)/i.test(html)) { out.code = 'escaped'; return out; }
+  const cacheHeader = /hit/i.test(String(res.headers['cf-cache-status'] || res.headers['x-cache'] || res.headers['x-litespeed-cache'] || ''));
+  if (CACHE_RE.test(html) || cacheHeader) out.hints.push('cache');
+  if (/googletagmanager\.com\/gtm\.js/i.test(html)) out.hints.push('gtm');
+  return out;
+}
+
+module.exports = { checkSite, checkAiAccess, checkInstall, parseRobots, robotsVerdict, AI_AGENTS, isPrivate, explainError, explainStatus };

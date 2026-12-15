@@ -68,16 +68,62 @@
   </div>
   <div class="chips" id="chips"></div>
 
-  <section class="card add-site hidden" id="add-site">
-    <h2>Add a website</h2>
-    <p class="muted">Enter the domain you want to track, without https:// or www.</p>
-    <form class="inline-form" id="add-site-form">
-      <input type="text" id="new-domain" placeholder="example.com" autocomplete="off" required>
-      <button class="primary" type="submit">Add site</button>
-      <button type="button" class="ghost" id="add-site-cancel">Cancel</button>
-    </form>
-    <p class="error" id="add-site-error" role="alert"></p>
-  </section>
+  <div class="setup-banner hidden" id="setup-banner" role="status">
+    <span class="sb-dot" aria-hidden="true"></span>
+    <span class="sb-text"><b>Tracking code isn't connected yet</b> <span class="muted" id="setup-banner-site"></span></span>
+    <button type="button" class="ghost small-btn" id="banner-code">Show code</button>
+    <button type="button" class="primary small-btn" id="banner-test">Test installation</button>
+  </div>
+
+  <div class="wiz-backdrop hidden" id="wizard">
+    <div class="wiz" role="dialog" aria-modal="true" aria-labelledby="wiz-title">
+      <button type="button" class="ghost icon wiz-close" id="wiz-close" aria-label="Close">×</button>
+      <ol class="wiz-steps" id="wiz-steps">
+        <li data-s="1"><span>1</span>Your website</li>
+        <li data-s="2"><span>2</span>Add the code</li>
+        <li data-s="3"><span>3</span>Test</li>
+      </ol>
+      <section class="wiz-pane" data-pane="1">
+        <h2 id="wiz-title">Which website do you want to track?</h2>
+        <p class="muted">Paste its address. No need for https:// or www.</p>
+        <form class="wiz-domain" id="add-site-form">
+          <input type="text" id="new-domain" placeholder="yourshop.com" autocomplete="off" aria-label="Website address" required>
+          <button class="primary" type="submit" id="add-site-submit">Continue</button>
+        </form>
+        <p class="error" id="add-site-error" role="alert"></p>
+      </section>
+      <section class="wiz-pane" data-pane="2" hidden>
+        <h2>Add this code to <span class="wiz-name"></span></h2>
+        <p class="wiz-reach" id="wiz-reach" aria-live="polite"></p>
+        <div class="snippet-row">
+          <pre id="wiz-snippet"></pre>
+          <button type="button" class="ghost" id="wiz-copy">Copy</button>
+        </div>
+        <p class="wiz-label">Where does it go? Pick what your site is built with:</p>
+        <div class="wiz-platforms" id="wiz-platforms" role="tablist"></div>
+        <ol class="wiz-howto" id="wiz-howto"></ol>
+        <p class="wiz-dev">
+          <span class="muted">Someone else built your site?</span>
+          <a class="wiz-share wa" id="wiz-wa" target="_blank" rel="noopener">Send to developer on WhatsApp</a>
+          <a class="wiz-share" id="wiz-mail">Email</a>
+        </p>
+        <div class="wiz-foot">
+          <button type="button" class="ghost wiz-later">I'll do it later</button>
+          <button type="button" class="primary" id="wiz-next">I've added it → Test</button>
+        </div>
+      </section>
+      <section class="wiz-pane" data-pane="3" hidden>
+        <h2>Test installation</h2>
+        <div class="wiz-result" id="wiz-result" aria-live="polite"></div>
+        <div class="wiz-foot">
+          <button type="button" class="ghost" id="wiz-back">← Code</button>
+          <span class="spacer"></span>
+          <button type="button" class="ghost wiz-later">I'll do it later</button>
+          <button type="button" class="primary" id="wiz-test">Test again</button>
+        </div>
+      </section>
+    </div>
+  </div>
 
   <main id="stats" class="hidden">
     <section class="card live-hero" id="live-box" aria-label="Live visitors">
@@ -224,6 +270,7 @@
       </div>
       <div class="setup-actions">
         <span class="muted" id="site-status"></span>
+        <button class="ghost" id="setup-test" type="button">Test installation</button>
         <button class="danger ghost" id="delete-site" type="button">Remove site</button>
       </div>
     </section>
