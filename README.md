@@ -27,6 +27,14 @@ DigitalOcean jaise hosts naye server par SMTP band rakhte hain, isliye email HTT
 
 Key na ho to reset link server log me print hota hai: `docker compose logs analytics | grep reset`
 
+### Telegram alerts setup (optional)
+
+1. Telegram me **@BotFather** kholiye, `/newbot` bhejiye, naam aur username (jaise `VaseraAlertsBot`) dijiye.
+2. Jo token mile use `.env` me `TELEGRAM_BOT_TOKEN` me daaliye, aur `TELEGRAM_BOT_USERNAME` me bot ka username.
+3. Restart. Ab dashboard ke "Traffic alerts" card me "Connect Telegram" button dikhega. Customer us par click karke bot me Start dabata hai, bas.
+
+Server bot ke messages khud padhta hai (long polling), isliye koi webhook ya extra setup nahi chahiye.
+
 Tests: `npm test`
 
 ## Website par lagana
@@ -60,6 +68,7 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 | `SUPPORT_EMAIL` | Account menu me "Contact support" (mailto) |
 | `MAIL_FROM` | Password reset email kis address se jaaye, jaise `no-reply@aapkidomain.com` |
 | `RESEND_API_KEY` / `BREVO_API_KEY` | Email bhejne wali service ki API key (dono me se ek) |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` | Traffic alerts Telegram par bhejne ke liye (optional, upar dekhiye) |
 | `BASE_URL` | Email ke links me lagne wala address. Khali ho to `https://DOMAIN` use hota hai |
 | `SITES` | Purane single-user version ke liye. Ye domains bina owner ke register ho jaate hain aur `ADMIN_EMAIL` ko mil jaate hain |
 | `TRUST_PROXY=1` | Server nginx ya Cloudflare ke peeche chal raha ho to ise set kijiye, taaki asli IP mile |
@@ -89,6 +98,11 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 - Country, region aur city: free **DB-IP City Lite** database se ([CC BY 4.0](https://db-ip.com)). Server ise apne aap download karta hai (~60 MB download, disk par ~125 MB, RAM ~200 MB) aur har mahine update karta hai. Kam RAM wale server par `GEOIP_EDITION=country` se sirf country wala chhota database use hota hai. Band karne ke liye `GEOIP=0`.
 - World map: [Natural Earth](https://www.naturalearthdata.com) (public domain) ke 1:110m countries, Equal Earth projection mein. Dobara banane ke liye `tools/build-world.js` dekhiye.
 - Script `/js/s.js` par aur events `/e` par jaate hain. Ye naam ad blockers ki lists mein nahi hote. Purane `/script.js` aur `/api/event` bhi chalte rehte hain.
+- Script apne aap **outbound link clicks** (`Outbound Link: Click`) aur **file downloads** (`File Download`, jaise PDF, ZIP) goals me bhejta hai, link ke saath. Band karna ho to script tag me `data-auto="off"`. **404 pages** ke liye "page not found" page par wahi script tag `data-404` ke saath lagaiye.
+- **Best time** heatmap: hafte ke din × ghante, viewer ke time zone me, filters ke saath.
+- **TV mode**: LIVE card par button, ya URL me `?tv=1`. Full screen live view, office TV ke liye.
+- **Share link**: `/share/<secret>` par bina login read-only dashboard. "New link" purana link band kar deta hai, "Turn off" sab band.
+- **Traffic alerts**: X ya zyada log ek saath online hon to email aur/ya Telegram. Har site ke liye ek ghante me zyada se zyada ek alert.
 - Bots visitors me nahi gine jaate. Unhe alag table me rakha jata hai aur dashboard par "bots" pill aur Bots panel me naam aur type (Search, AI, Social, SEO, Monitoring, Automation) ke saath dikhaya jata hai. Sirf wahi bots dikhte hain jo page ka JavaScript chalate hain. IP ya visitor ID save nahi hoti.
 
 ## DigitalOcean par deploy karna

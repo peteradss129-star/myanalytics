@@ -12,7 +12,7 @@ process.env.ADMIN_EMAIL = 'owner@example.com';
 process.env.BASE_URL = 'https://stats.example.com';
 
 const mailer = require('../mailer');
-const { detectBot, resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
+const { detectBot, checkAlerts, onTelegramMessage, resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
 let base;
 
 before(() => new Promise(r => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r(); })));
@@ -173,6 +173,108 @@ test('bots are counted apart and never as visitors', async () => {
   assert.equal((await req('/api/sites?domain=bot-test.com', { method: 'DELETE', cookie: alice })).status, 200);
   const { db } = require('../server');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM bots WHERE domain = 'bot-test.com'").get().n, 0);
+});
+
+test('tracker sends outbound clicks, downloads and 404s on its own', async () => {
+  const js = await (await fetch(base + '/js/s.js')).text();
+  assert.match(js, /Outbound Link: Click/);
+  assert.match(js, /File Download/);
+  assert.match(js, /data-404/);
+});
+
+test('heatmap: visitors by weekday and hour', async () => {
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'heat.com' } })).status, 201);
+  await event('heat.com');
+  const s = (await req('/api/stats?site=heat.com&tzo=330', { cookie: alice })).data;
+  const now = new Date(Date.now() + 330 * 60_000);
+  assert.deepEqual(s.heatmap, [{ dow: now.getUTCDay(), hour: now.getUTCHours(), visitors: 1 }]);
+  await req('/api/sites?domain=heat.com', { method: 'DELETE', cookie: alice });
+});
+
+let carol;
+const carolCookie = async () => carol || (carol = (await req('/api/signup', { method: 'POST',
+  body: { email: 'carol@example.com', password: 'carol-password' } })).cookie);
+
+test('share links: read-only, owner only, can be turned off', async () => {
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'shared.com' } })).status, 201);
+  await event('shared.com');
+  assert.deepEqual((await req('/api/share?site=shared.com', { cookie: alice })).data, { token: null, url: null });
+  const on = await req('/api/share', { method: 'POST', cookie: alice, origin: base, body: { site: 'shared.com' } });
+  assert.equal(on.status, 200);
+  const token = on.data.token;
+  assert.match(token, /^[A-Za-z0-9_-]{32}$/);
+  assert.equal(on.data.url, `https://stats.example.com/share/${token}`);
+  // Another user can't share or read someone else's site.
+  assert.equal((await req('/api/share', { method: 'POST', cookie: await carolCookie(), origin: base, body: { site: 'shared.com' } })).status, 404);
+
+  const page = await fetch(base + '/share/' + token);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('x-robots-tag'), 'noindex, nofollow');
+  const html = await page.text();
+  assert.match(html, new RegExp(`data-share="${token}" data-site="shared.com"`));
+  assert.doesNotMatch(html, /account\.js/);
+  const pub = await (await fetch(base + `/api/public/${token}/stats`)).json();
+  assert.equal(pub.visitors, 1);
+  assert.equal((await fetch(base + `/api/public/${token}/live`)).status, 200);
+  assert.deepEqual(await (await fetch(base + `/api/public/${token}/funnels`)).json(), []);
+  assert.equal((await fetch(base + `/api/public/${token}/stats`, { method: 'POST' })).status, 405);
+  assert.equal((await fetch(base + '/share/' + 'x'.repeat(32))).status, 404);
+  assert.equal((await fetch(base + `/api/public/${'x'.repeat(32)}/stats`)).status, 404);
+
+  // A new link replaces the old one; turning it off ends access.
+  const again = await req('/api/share', { method: 'POST', cookie: alice, origin: base, body: { site: 'shared.com' } });
+  assert.notEqual(again.data.token, token);
+  assert.equal((await fetch(base + '/share/' + token)).status, 404);
+  assert.equal((await req('/api/share?site=shared.com', { method: 'DELETE', cookie: alice, origin: base })).data.url, null);
+  assert.equal((await fetch(base + '/share/' + again.data.token)).status, 404);
+  await req('/api/sites?domain=shared.com', { method: 'DELETE', cookie: alice });
+});
+
+test('traffic alerts: settings, sending, once an hour', async () => {
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'busy.com' } })).status, 201);
+  const off = await req('/api/alerts?site=busy.com', { cookie: alice });
+  assert.equal(off.data.on, false);
+  assert.equal(off.data.telegram_ready, false);       // no bot token in tests
+  const put = body => req('/api/alerts', { method: 'PUT', cookie: alice, origin: base, body: { site: 'busy.com', ...body } });
+  assert.equal((await put({ on: true, threshold: 0, email: true })).status, 400);
+  assert.equal((await put({ on: true, threshold: 2, email: false, telegram: false })).status, 400);
+  assert.equal((await req('/api/alerts', { method: 'PUT', cookie: await carolCookie(), origin: base, body: { site: 'busy.com', on: true, threshold: 2, email: true } })).status, 404);
+  const saved = await put({ on: true, threshold: 2, email: true });
+  assert.equal(saved.status, 200);
+  assert.deepEqual([saved.data.on, saved.data.threshold, saved.data.email], [true, 2, true]);
+
+  const sent = [];
+  const orig = mailer.send;
+  mailer.send = async m => { sent.push(m); return 'log'; };
+  try {
+    await event('busy.com', 'pageview', { path: '/sale' });
+    await checkAlerts();
+    assert.equal(sent.length, 0);                       // 1 online, alert is at 2
+    await event('busy.com', 'pageview', { path: '/sale', ua: UA + ' second' });
+    await checkAlerts();
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].subject, /2 people on busy\.com/);
+    assert.match(sent[0].text, /Most of them are on \/sale \(2\)/);
+    assert.match(sent[0].text, /https:\/\/stats\.example\.com\/\?site=busy\.com/);
+    await checkAlerts();
+    assert.equal(sent.length, 1);                       // cooldown: one per hour
+    await checkAlerts(Date.now() + 61 * 60_000);        // an hour later the crowd is gone
+    assert.equal(sent.length, 1);
+  } finally { mailer.send = orig; }
+  assert.equal((await put({ on: false })).data.on, false);
+  await req('/api/sites?domain=busy.com', { method: 'DELETE', cookie: alice });
+});
+
+test('telegram: /start with a code links the account, /stop unlinks', async () => {
+  const { db } = require('../server');
+  const id = db.prepare("SELECT id FROM users WHERE email = 'alice@example.com'").get().id;
+  db.prepare('UPDATE users SET telegram_code = ? WHERE id = ?').run('abcdefghijklmnop', id);
+  await onTelegramMessage({ chatId: '555', text: '/start abcdefghijklmnop' });
+  assert.deepEqual({ ...db.prepare('SELECT telegram_chat, telegram_code FROM users WHERE id = ?').get(id) },
+    { telegram_chat: '555', telegram_code: null });
+  assert.equal((await req('/api/alerts?site=alice-shop.com', { cookie: alice })).data.telegram_linked, true);
+  await onTelegramMessage({ chatId: '555', text: '/stop' });
+  assert.equal(db.prepare('SELECT telegram_chat FROM users WHERE id = ?').get(id).telegram_chat, null);
 });
 
 test('breakdowns, entry/exit pages, filters and comparison', async () => {

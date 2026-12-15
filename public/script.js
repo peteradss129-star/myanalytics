@@ -34,6 +34,26 @@
   // Custom events: analytics('Signup')
   window.analytics = function (name, props) { send(name, props); };
 
+  // Automatic events, no code needed. Turn them off with data-auto="off" on the script tag.
+  // Outbound link clicks and file downloads: one listener for the whole page, so links
+  // added later count too. sendBeacon survives the page being left.
+  var FILES = /\.(pdf|zip|rar|7z|gz|tar|docx?|xlsx?|pptx?|csv|txt|rtf|odt|ods|epub|mp3|wav|mp4|mov|avi|mkv|dmg|exe|msi|apk|ipa|iso)$/i;
+  if (!s || s.getAttribute('data-auto') !== 'off') {
+    var onLink = function (e) {
+      if (e.type === 'auxclick' && e.button !== 1) return;          // middle click opens a new tab
+      var a = e.target && e.target.closest && e.target.closest('a[href]');
+      if (!a) return;
+      var u;
+      try { u = new URL(a.href, location.href); } catch (err) { return; }
+      if (!/^https?:$/.test(u.protocol)) return;
+      var link = u.origin + u.pathname;
+      if (FILES.test(u.pathname)) send('File Download', { url: link });
+      else if (u.hostname.replace(/^www\./, '') !== location.hostname.replace(/^www\./, '')) send('Outbound Link: Click', { url: link });
+    };
+    document.addEventListener('click', onLink, true);
+    document.addEventListener('auxclick', onLink, true);
+  }
+
   if (document.visibilityState === 'prerender') {
     document.addEventListener('visibilitychange', function f() {
       if (document.visibilityState === 'visible') { pageview(); document.removeEventListener('visibilitychange', f); }
@@ -41,4 +61,7 @@
   } else {
     pageview();
   }
+
+  // 404 pages: put the same script tag on your "page not found" page with data-404 added.
+  if (s && s.hasAttribute('data-404')) send('404', { path: location.pathname });
 })();

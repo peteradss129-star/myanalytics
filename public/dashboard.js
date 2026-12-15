@@ -63,7 +63,7 @@
   const qs = new URLSearchParams(location.search);
   const state = { site: qs.get('site') || localStorage.getItem('site') || '', from: '', to: '',
     filters: {}, metric: qs.get('metric') || 'visitors', tabs: {}, expanded: {},
-    prop: null, funnels: [], funnel: null, editingFunnel: false };
+    prop: null, funnels: [], funnel: null, editingFunnel: false, tv: qs.get('tv') === '1' };
   try { const f = JSON.parse(qs.get('filters') || '{}'); if (f && typeof f === 'object') state.filters = f; } catch {}
   {
     const p = PRESETS.find(x => x.key === (qs.get('period') || '7d'));
@@ -81,12 +81,19 @@
     else { p.set('from', state.from); p.set('to', state.to); }
     if (Object.keys(state.filters).length) p.set('filters', JSON.stringify(state.filters));
     if (state.metric !== 'visitors') p.set('metric', state.metric);
+    if (state.tv) p.set('tv', '1');
     history.replaceState(null, '', p.toString() ? '?' + p : location.pathname);
   }
 
   const currentPreset = () => PRESETS.find(p => { const r = p.range(today()); return r[0] === state.from && r[1] === state.to; });
 
   // ---------- API ----------
+  // A shared link (/share/<secret>) shows one site read-only through /api/public/<secret>/...
+  const SHARE = document.body.dataset.share || null;
+  const SHARED_SITE = document.body.dataset.site || null;
+  const endpoint = (kind, site) => SHARE
+    ? `/api/public/${SHARE}/${kind}?`
+    : `/api/${kind}?site=${encodeURIComponent(site)}&`;
   function api(path, opts = {}) {
     if (opts.body) opts.headers = { 'Content-Type': 'application/json' };
     return fetch(path, opts).then(r => {
@@ -317,7 +324,7 @@
   // ---------- Funnels ----------
   function loadFunnels(select) {
     state.editingFunnel = false;
-    return api('/api/funnels?site=' + encodeURIComponent(state.site)).then(list => {
+    return api(endpoint('funnels', state.site)).then(list => {
       state.funnels = list;
       const want = select || state.funnel;
       state.funnel = list.some(f => f.id === want) ? want : list.length ? list[0].id : null;
@@ -336,11 +343,11 @@
       sel.addEventListener('change', () => { state.funnel = Number(sel.value); load(); });
       tools.appendChild(sel);
     }
-    const add = el('button', 'ghost', '+ New funnel'); add.type = 'button';
+    const add = el('button', 'ghost funnel-admin', '+ New funnel'); add.type = 'button';
     add.addEventListener('click', () => { state.editingFunnel = true; renderPanel(goalsPanel(), d); });
     tools.appendChild(add);
     if (state.funnel) {
-      const del = el('button', 'ghost danger', 'Delete'); del.type = 'button';
+      const del = el('button', 'ghost danger funnel-admin', 'Delete'); del.type = 'button';
       del.addEventListener('click', () => {
         const f = state.funnels.find(x => x.id === state.funnel);
         if (!f || !confirm(`Delete the funnel "${f.name}"?`)) return;
@@ -545,6 +552,55 @@
       list.appendChild(more);
     }
   }
+  // ---------- Best time heatmap ----------
+  // Weekday rows (Monday first) by 24 hour columns. One hue, five steps light to dark.
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const hourLabel = h => (h % 12 || 12) + (h < 12 ? ' AM' : ' PM');
+  const hourShort = h => (h % 12 || 12) + (h < 12 ? 'a' : 'p');
+  function renderHeatmap(d) {
+    const grid = $('heat-grid'), tip = $('heat-tip'), table = $('heat-table');
+    grid.textContent = ''; table.textContent = '';
+    const cells = new Map((d.heatmap || []).map(r => [r.dow * 24 + r.hour, r.visitors]));
+    const max = Math.max(0, ...cells.values());
+    // Square root, so one very busy hour does not flatten all the others into one shade.
+    const step = v => !v ? 0 : Math.min(4, 1 + Math.floor(Math.sqrt(v / max) * 3.999));
+    grid.appendChild(el('span', 'heat-corner'));
+    for (let h = 0; h < 24; h++) grid.appendChild(el('span', 'heat-hour', h % 3 === 0 ? hourShort(h) : ''));
+    const head = el('tr'); head.appendChild(el('th', null, 'Day'));
+    for (let h = 0; h < 24; h++) head.appendChild(el('th', null, hourLabel(h)));
+    table.appendChild(head);
+    let best = null;
+    for (const dow of DAY_ORDER) {
+      grid.appendChild(el('span', 'heat-day', DAYS[dow]));
+      const tr = el('tr'); tr.appendChild(el('th', null, DAYS[dow]));
+      for (let h = 0; h < 24; h++) {
+        const v = cells.get(dow * 24 + h) || 0;
+        if (v && (!best || v > best.v)) best = { dow, h, v };
+        const c = el('span', 'heat-cell h' + step(v));
+        c.dataset.tip = `${DAYS[dow]} ${hourLabel(h)}–${hourLabel((h + 1) % 24)} · ${fmtNum(v)} visitor${v === 1 ? '' : 's'}`;
+        grid.appendChild(c);
+        tr.appendChild(el('td', null, String(v)));
+      }
+      table.appendChild(tr);
+    }
+    $('heat-best').textContent = best
+      ? `Most visitors come on ${DAYS[best.dow]} between ${hourLabel(best.h)} and ${hourLabel((best.h + 1) % 24)}. Post and run ads around then.`
+      : 'No visits in this period yet.';
+    $('heat').classList.toggle('is-empty', !best);
+  }
+  {
+    const grid = $('heat-grid'), tip = $('heat-tip');
+    grid.addEventListener('mouseover', e => {
+      const c = e.target.closest('.heat-cell'); if (!c) return;
+      const r = c.getBoundingClientRect(), box = $('heat').getBoundingClientRect();
+      tip.textContent = c.dataset.tip; tip.classList.remove('hidden');
+      tip.style.left = Math.min(box.width - 10, Math.max(10, r.left - box.left + r.width / 2)) + 'px';
+      tip.style.top = (r.top - box.top) + 'px';
+    });
+    grid.addEventListener('mouseleave', () => tip.classList.add('hidden'));
+  }
+
   // ---------- Bots ----------
   // Bots have no visits to filter by, so their rows are plain lines, not filter buttons.
   const BOT_KEYS = { bots_list: 'list', bot_kinds: 'kinds', bot_pages: 'pages' };
@@ -691,7 +747,7 @@
     }
     const W = box.clientWidth || 240, H = box.clientHeight || 140;
     const n = flags.length + (extra > 0 ? 1 : 0);
-    const size = n > 12 ? 28 : n > 6 ? 34 : 40;
+    const size = (n > 12 ? 28 : n > 6 ? 34 : 40) * (document.body.classList.contains('tv') ? 2 : 1);
     const items = extra > 0 ? [...flags, '+' + fmtNum(extra)] : flags;
     // Greedy packing: walk a fine spiral out from the centre (stretched to the box's shape)
     // and give each bubble the first spot that clears the ones already placed.
@@ -726,11 +782,34 @@
     }
   }
 
+  // ---------- TV mode ----------
+  // The live card fills the screen, for a TV in the office. ?tv=1 opens straight into it.
+  let clockTimer;
+  function setTv(on) {
+    document.body.classList.toggle('tv', on);
+    if (on) {
+      $('tv-site').textContent = state.site;
+      const tick = () => { $('tv-clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+      tick(); clockTimer = setInterval(tick, 10000);
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      clearInterval(clockTimer);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+    state.tv = on; saveUrl();
+    swarmKey = ''; sparkDrawn = false;
+    if (lastLive) { renderSpark(lastLive.minutes); renderSwarm(lastLive.countries, lastLive.visitors); }
+  }
+  $('tv-btn').addEventListener('click', () => setTv(true));
+  $('tv-exit').addEventListener('click', () => setTv(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.tv) setTv(false); });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && state.tv) setTv(false); });
+
   let liveSeq = 0;
   function pollLive() {
     if (!state.site || document.hidden) return;
     const my = ++liveSeq, site = state.site;
-    api('/api/live?site=' + encodeURIComponent(site)).then(l => {
+    api(endpoint('live', site)).then(l => {
       if (my !== liveSeq || site !== state.site) return;
       lastLive = l;
       setLive(l.visitors);
@@ -772,11 +851,14 @@
       tzo: String(-new Date().getTimezoneOffset()), filters: JSON.stringify(state.filters) });
     if (state.prop) p.set('prop', state.prop);
     if (state.funnel) p.set('funnel', String(state.funnel));
-    return api('/api/stats?' + p).then(d => {
+    p.delete('site');
+    return api(endpoint('stats', state.site) + p).then(d => {
       if (my !== seq) return;
       $('stats').classList.remove('loading');
       setLive(d.realtime);
       renderBotsPill(d.bots);
+      renderHeatmap(d);
+      if (state.tv && !document.body.classList.contains('tv')) setTv(true);
       pollLive();
       $('site-status').textContent = d.pageviews || Object.keys(state.filters).length ? ''
         : 'No pageviews in this period yet. Add the tracking code, then open your site.';
@@ -805,11 +887,13 @@
       const want = select || state.site;
       state.site = sites.includes(want) ? want : sites[0];
       sel.value = state.site;
+      loadOwnerCards();
       loadFunnels().then(refresh);
     });
   }
   $('site').addEventListener('change', () => {
     state.site = $('site').value; state.filters = {}; state.prop = null; localStorage.setItem('site', state.site);
+    loadOwnerCards();
     loadFunnels().then(refresh);
   });
   $('add-site-btn').addEventListener('click', () => showAddSite(true));
@@ -831,7 +915,67 @@
     });
   });
 
-  window.Account.me.then(() => loadSites());
+  // ---------- Share link (owner) ----------
+  function renderShare(info) {
+    $('share-error').textContent = '';
+    $('share-off').classList.toggle('hidden', !!info.url);
+    $('share-on').classList.toggle('hidden', !info.url);
+    if (info.url) { $('share-url').value = info.url; $('share-open').href = info.url; }
+  }
+  const shareCall = method => api(method === 'POST' ? '/api/share' : '/api/share?site=' + encodeURIComponent(state.site),
+    method === 'POST' ? { method, body: JSON.stringify({ site: state.site }) } : { method })
+    .then(renderShare).catch(err => { $('share-error').textContent = err.message; });
+  $('share-on-btn').addEventListener('click', () => shareCall('POST'));
+  $('share-new').addEventListener('click', () => { if (confirm('Make a new link? The old link will stop working.')) shareCall('POST'); });
+  $('share-off-btn').addEventListener('click', () => { if (confirm('Turn off the share link? People who have it will lose access.')) shareCall('DELETE'); });
+  $('share-copy').addEventListener('click', () => navigator.clipboard.writeText($('share-url').value).then(() => {
+    $('share-copy').textContent = 'Copied'; setTimeout(() => { $('share-copy').textContent = 'Copy'; }, 1500);
+  }));
+
+  // ---------- Traffic alerts (owner) ----------
+  function renderAlert(a) {
+    $('alert-on').checked = a.on;
+    $('alert-threshold').value = a.threshold;
+    $('alert-email').checked = a.email;
+    $('alert-tg').checked = a.telegram && a.telegram_linked;
+    $('tg-row').classList.toggle('hidden', !a.telegram_ready);
+    $('alert-tg').disabled = !a.telegram_linked;
+    $('tg-connect').classList.toggle('hidden', a.telegram_linked || !a.telegram_link);
+    if (a.telegram_link) $('tg-connect').href = a.telegram_link;
+    $('tg-linked').classList.toggle('hidden', !a.telegram_linked);
+    $('alert-how').classList.toggle('off', !a.on);
+  }
+  const loadAlert = () => api('/api/alerts?site=' + encodeURIComponent(state.site)).then(renderAlert).catch(() => {});
+  $('alert-on').addEventListener('change', () => $('alert-how').classList.toggle('off', !$('alert-on').checked));
+  $('alert-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const msg = $('alert-msg');
+    api('/api/alerts', { method: 'PUT', body: JSON.stringify({ site: state.site, on: $('alert-on').checked,
+      threshold: Number($('alert-threshold').value), email: $('alert-email').checked, telegram: $('alert-tg').checked }) })
+      .then(a => { renderAlert(a); msg.className = 'note'; msg.textContent = a.on ? 'Saved. Alerts are on.' : 'Saved. Alerts are off.'; })
+      .catch(err => { msg.className = 'note bad'; msg.textContent = err.message; });
+  });
+  // Coming back from Telegram after connecting: refresh the status.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !SHARE && state.site) loadAlert(); });
+  $('tg-unlink').addEventListener('click', () => api('/api/telegram', { method: 'DELETE' }).then(loadAlert));
+
+  function loadOwnerCards() {
+    if (SHARE || !state.site) return;
+    $('alert-msg').textContent = '';
+    api('/api/share?site=' + encodeURIComponent(state.site)).then(renderShare).catch(() => {});
+    loadAlert();
+  }
+
+  if (SHARE) {
+    // View-only: one site, no account.
+    const sel = $('site'); const o = el('option', null, SHARED_SITE); o.value = SHARED_SITE; sel.appendChild(o);
+    state.site = SHARED_SITE;
+    ['stats', 'toolbar', 'chips'].forEach(id => $(id).classList.remove('hidden'));
+    document.title = SHARED_SITE + ' · ' + document.title;
+    loadFunnels().then(refresh);
+  } else {
+    window.Account.me.then(() => loadSites());
+  }
   // Keep live numbers fresh while the range includes today.
   setInterval(() => { if (!document.hidden && state.to >= today() && $('range-menu').classList.contains('hidden')) load(); }, 30000);
 })();

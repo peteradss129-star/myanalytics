@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const geoip = require('./geoip');
 const mailer = require('./mailer');
+const telegram = require('./telegram');
 
 const PORT = Number(process.env.PORT || 8000);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'analytics.db');
@@ -104,6 +105,14 @@ db.exec(`
     pathname TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_bots_domain_ts ON bots(domain, ts);
+  -- Traffic spike alerts, one row per site that has them on.
+  CREATE TABLE IF NOT EXISTS alerts (
+    domain TEXT PRIMARY KEY REFERENCES sites(domain) ON DELETE CASCADE,
+    threshold INTEGER NOT NULL,   -- alert when this many visitors are online at once
+    email INTEGER NOT NULL,
+    telegram INTEGER NOT NULL,
+    last_sent INTEGER NOT NULL DEFAULT 0
+  );
 `);
 
 // Columns added after the first release.
@@ -118,6 +127,14 @@ db.exec(`
   const cols = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
   if (!cols.has('name')) db.exec('ALTER TABLE users ADD COLUMN name TEXT');
   if (!cols.has('theme')) db.exec('ALTER TABLE users ADD COLUMN theme TEXT');
+  if (!cols.has('telegram_chat')) db.exec('ALTER TABLE users ADD COLUMN telegram_chat TEXT');
+  if (!cols.has('telegram_code')) db.exec('ALTER TABLE users ADD COLUMN telegram_code TEXT');
+}
+{
+  // Secret for the read-only shared dashboard link; NULL = not shared.
+  const cols = new Set(db.prepare('PRAGMA table_info(sites)').all().map(c => c.name));
+  if (!cols.has('share_token')) db.exec('ALTER TABLE sites ADD COLUMN share_token TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sites_share ON sites(share_token)');
 }
 
 // Register domains from the single-user version so their tracking keeps working.
@@ -365,7 +382,7 @@ function startLogin(req, res, userId) {
 function currentUser(req) {
   const token = cookies(req).sid;
   if (!token) return null;
-  return db.prepare(`SELECT u.id, u.email, u.name, u.theme, u.created_at, u.pass FROM logins l JOIN users u ON u.id = l.user_id
+  return db.prepare(`SELECT u.id, u.email, u.name, u.theme, u.created_at, u.pass, u.telegram_chat, u.telegram_code FROM logins l JOIN users u ON u.id = l.user_id
     WHERE l.token = ? AND l.expires > ?`).get(sha256(token), Date.now()) || null;
 }
 
@@ -885,6 +902,12 @@ function stats(domain, q) {
       FROM events, json_each(events.props) AS j WHERE ${w.sql} AND props IS NOT NULL AND j.key = ?
       GROUP BY j.value ORDER BY visitors DESC, label LIMIT 50`).all(...w.params, propKey) : [];
 
+  // Best time: visitors by weekday (0 = Sunday) and hour, in the viewer's time zone.
+  const shifted = `(ts / 1000 + ${tzo * 60})`;
+  const heatmap = all(`SELECT CAST(strftime('%w', ${shifted}, 'unixepoch') AS INTEGER) AS dow,
+      CAST(strftime('%H', ${shifted}, 'unixepoch') AS INTEGER) AS hour, COUNT(DISTINCT visitor_id) AS visitors
+      FROM events WHERE ${w.sql} AND name = 'pageview' GROUP BY dow, hour`);
+
   // Bots: the date range applies, visitor filters do not (bots have no visits to filter).
   const botQ = (sql, a = start, b = end) => db.prepare(sql).all(domain, a, b);
   const botTotal = (a, b) => botQ('SELECT COUNT(*) AS n FROM bots WHERE domain = ? AND ts >= ? AND ts <= ?', a, b)[0].n;
@@ -924,6 +947,7 @@ function stats(domain, q) {
     goals,
     prop_keys: propKeys, prop: propKey, props: propValues,
     funnel: funnelOut,
+    heatmap,
     bots,
   };
 }
@@ -949,6 +973,99 @@ function live(domain) {
     pages: db.prepare(`SELECT pathname AS label, COUNT(DISTINCT visitor_id) AS visitors FROM events
       WHERE domain = ? AND ts >= ? AND name = 'pageview' GROUP BY pathname ORDER BY visitors DESC, label LIMIT 3`).all(domain, since),
   };
+}
+
+// ---------- Shared dashboard links ----------
+const SHARE_RE = /^[A-Za-z0-9_-]{32}$/;
+const shareInfo = domain => {
+  const r = db.prepare('SELECT share_token FROM sites WHERE domain = ?').get(domain);
+  return { token: r && r.share_token, url: r && r.share_token ? `${BASE_URL}/share/${r.share_token}` : null };
+};
+const sharedSite = token => SHARE_RE.test(token)
+  ? (db.prepare('SELECT domain FROM sites WHERE share_token = ?').get(token) || {}).domain : null;
+
+// ---------- Traffic spike alerts ----------
+const ALERT_COOLDOWN_MS = 60 * 60_000;   // at most one alert per site per hour
+function alertInfo(user, domain) {
+  const a = db.prepare('SELECT threshold, email, telegram FROM alerts WHERE domain = ?').get(domain);
+  let link = null;
+  if (telegram.enabled() && !user.telegram_chat && telegram.username()) {
+    let code = user.telegram_code;
+    if (!code) {
+      code = crypto.randomBytes(12).toString('base64url');
+      db.prepare('UPDATE users SET telegram_code = ? WHERE id = ?').run(code, user.id);
+    }
+    link = `https://t.me/${telegram.username()}?start=${code}`;
+  }
+  return {
+    on: !!a, threshold: a ? a.threshold : 20, email: a ? !!a.email : true, telegram: a ? !!a.telegram : false,
+    telegram_ready: telegram.enabled(), telegram_linked: !!user.telegram_chat, telegram_link: link,
+  };
+}
+async function handleSaveAlert(req, res, user) {
+  const body = await readJson(req);
+  if (!body) return json(res, 400, { error: 'Bad request' });
+  const domain = String(body.site || '').toLowerCase();
+  if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+  if (!body.on) {
+    db.prepare('DELETE FROM alerts WHERE domain = ?').run(domain);
+    return json(res, 200, alertInfo(user, domain));
+  }
+  const threshold = Math.trunc(Number(body.threshold));
+  if (!(threshold >= 1 && threshold <= 1e6)) return json(res, 400, { error: 'Pick a number of visitors from 1 up.' });
+  const email = !!body.email, tg = !!body.telegram;
+  if (!email && !tg) return json(res, 400, { error: 'Choose email, Telegram or both.' });
+  db.prepare(`INSERT INTO alerts(domain, threshold, email, telegram) VALUES (?, ?, ?, ?)
+    ON CONFLICT(domain) DO UPDATE SET threshold = excluded.threshold, email = excluded.email, telegram = excluded.telegram`)
+    .run(domain, threshold, email ? 1 : 0, tg ? 1 : 0);
+  json(res, 200, alertInfo(user, domain));
+}
+
+async function checkAlerts(now = Date.now()) {
+  const rows = db.prepare(`SELECT a.domain, a.threshold, a.email, a.telegram, a.last_sent, u.email AS user_email, u.telegram_chat
+    FROM alerts a JOIN sites s ON s.domain = a.domain JOIN users u ON u.id = s.user_id`).all();
+  for (const a of rows) {
+    if (now - a.last_sent < ALERT_COOLDOWN_MS) continue;
+    const online = db.prepare('SELECT COUNT(DISTINCT visitor_id) AS n FROM events WHERE domain = ? AND ts >= ?')
+      .get(a.domain, now - 5 * 60_000).n;
+    if (online < a.threshold) continue;
+    db.prepare('UPDATE alerts SET last_sent = ? WHERE domain = ?').run(now, a.domain);
+    const top = db.prepare(`SELECT pathname, COUNT(DISTINCT visitor_id) AS n FROM events WHERE domain = ? AND ts >= ?
+      AND name = 'pageview' GROUP BY pathname ORDER BY n DESC LIMIT 1`).get(a.domain, now - 5 * 60_000);
+    const link = `${BASE_URL}/?site=${encodeURIComponent(a.domain)}`;
+    const lines = [`🔥 ${a.domain} is busy: ${online} people are on the site right now.`,
+      top ? `Most of them are on ${top.pathname} (${top.n}).` : '',
+      `Your alert is set at ${a.threshold} visitors. Watch it live: ${link}`].filter(Boolean);
+    const text = lines.join('\n');
+    if (a.email) {
+      const esc = escapeHtml;
+      mailer.send({ to: a.user_email, fromName: APP_NAME, subject: `🔥 ${online} people on ${a.domain} right now`, text,
+        html: `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1D1B18">
+          <p style="font-size:20px;margin:0 0 8px"><b>🔥 ${online} people</b> are on ${esc(a.domain)} right now.</p>
+          ${top ? `<p style="margin:0 0 8px">Most of them are on <b>${esc(top.pathname)}</b> (${top.n}).</p>` : ''}
+          <p style="margin:0 0 16px;color:#6E6A63">Your alert is set at ${a.threshold} visitors. You get at most one alert per hour for this site.</p>
+          <a href="${esc(link)}" style="display:inline-block;background:#D9502F;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600">Watch it live</a></div>` })
+        .catch(e => console.error('[alerts] email:', e.message));
+    }
+    if (a.telegram && a.telegram_chat) telegram.send(a.telegram_chat, text).catch(e => console.error('[alerts] telegram:', e.message));
+  }
+}
+
+// Messages to the bot: "/start <code>" links a Telegram chat to an account, "/stop" unlinks it.
+async function onTelegramMessage({ chatId, text }) {
+  const m = /^\/start(?:\s+([A-Za-z0-9_-]{16}))?\s*$/.exec(text.trim());
+  if (m && m[1]) {
+    const u = db.prepare('SELECT id FROM users WHERE telegram_code = ?').get(m[1]);
+    if (!u) return telegram.send(chatId, 'That link has expired. Open it again from your dashboard.');
+    db.prepare('UPDATE users SET telegram_chat = NULL WHERE telegram_chat = ?').run(chatId);
+    db.prepare('UPDATE users SET telegram_chat = ?, telegram_code = NULL WHERE id = ?').run(chatId, u.id);
+    return telegram.send(chatId, `✅ Connected to ${APP_NAME}. You'll get a message here when a site gets a rush of visitors. Send /stop to turn this off.`);
+  }
+  if (/^\/stop\b/.test(text.trim())) {
+    db.prepare('UPDATE users SET telegram_chat = NULL WHERE telegram_chat = ?').run(chatId);
+    return telegram.send(chatId, 'Done. You will not get alerts here any more.');
+  }
+  return telegram.send(chatId, `This bot sends traffic alerts from ${APP_NAME}. Turn them on from your dashboard.`);
 }
 
 // ---------- HTTP ----------
@@ -1025,6 +1142,30 @@ const server = http.createServer(async (req, res) => {
     if (ASSETS[p]) return send(res, 200, ASSETS[p][0], ASSETS[p][1], SECURITY_HEADERS);
     if (IMAGES[p]) return send(res, 200, IMAGES[p], 'image/webp', { ...SECURITY_HEADERS, 'Cache-Control': 'public, max-age=86400' });
 
+    // Read-only shared dashboards: no login, the secret in the link picks the site.
+    if (p.startsWith('/share/')) {
+      const token = p.slice(7);
+      const domain = sharedSite(token);
+      if (!domain) return send(res, 404, 'This shared link does not exist or was turned off.', 'text/plain; charset=utf-8', SECURITY_HEADERS);
+      const html = withTheme(dashboardHtml, themeOf(cookies(req).theme))
+        .replace('<body>', `<body class="shared" data-share="${token}" data-site="${escapeHtml(domain)}">`)
+        .replace('<script src="/account.js"></script>', '');
+      return send(res, 200, html, HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' });
+    }
+    {
+      const m = /^\/api\/public\/([^/]+)\/(stats|live|funnels)$/.exec(p);
+      if (m) {
+        if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
+        const domain = sharedSite(m[1]);
+        if (!domain) return json(res, 404, { error: 'Not found' });
+        const extra = { 'X-Robots-Tag': 'noindex' };
+        if (m[2] === 'stats') return json(res, 200, stats(domain, url.searchParams), extra);
+        if (m[2] === 'live') return json(res, 200, live(domain), extra);
+        return json(res, 200, db.prepare('SELECT id, name, steps FROM funnels WHERE domain = ? ORDER BY name')
+          .all(domain).map(f => ({ id: f.id, name: f.name, steps: JSON.parse(f.steps) })), extra);
+      }
+    }
+
     const user = currentUser(req);
 
     if (p === '/forgot' || p === '/reset') {
@@ -1099,6 +1240,28 @@ const server = http.createServer(async (req, res) => {
           return json(res, 200, { ok: true });
         }
       }
+      if (p === '/api/share') {
+        const domain = String((req.method === 'POST' ? ((await readJson(req)) || {}).site : url.searchParams.get('site')) || '').toLowerCase();
+        if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+        if (req.method === 'POST') {
+          db.prepare('UPDATE sites SET share_token = ? WHERE domain = ?').run(crypto.randomBytes(24).toString('base64url'), domain);
+        } else if (req.method === 'DELETE') {
+          db.prepare('UPDATE sites SET share_token = NULL WHERE domain = ?').run(domain);
+        } else if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
+        return json(res, 200, shareInfo(domain));
+      }
+      if (p === '/api/alerts') {
+        if (req.method === 'GET') {
+          const domain = String(url.searchParams.get('site') || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          return json(res, 200, alertInfo(user, domain));
+        }
+        if (req.method === 'PUT') return await handleSaveAlert(req, res, user);
+      }
+      if (p === '/api/telegram' && req.method === 'DELETE') {
+        db.prepare('UPDATE users SET telegram_chat = NULL, telegram_code = NULL WHERE id = ?').run(user.id);
+        return json(res, 200, { ok: true });
+      }
       if (p === '/api/live' && req.method === 'GET') {
         const domain = String(url.searchParams.get('site') || '').toLowerCase();
         if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
@@ -1120,9 +1283,11 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module) {
   geoip.init(path.dirname(DB_PATH));
+  setInterval(() => checkAlerts().catch(e => console.error('[alerts]', e.message)), 60_000).unref();
+  telegram.poll(onTelegramMessage);
   server.listen(PORT, () => {
     console.log(`Analytics running on http://localhost:${PORT}`);
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, detectBot, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };
+module.exports = { server, db, parseUA, detectBot, checkAlerts, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };

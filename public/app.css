@@ -294,3 +294,77 @@ pre { flex: 1; margin: 0; background: var(--raise); border: 1px solid var(--line
 .auth .label-row a { font-size: 13px; font-weight: 600; text-decoration: none; }
 .auth .label-row a:hover { text-decoration: underline; }
 .auth .done { margin: 18px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--wash); line-height: 1.5; }
+
+/* ---------- Best time heatmap ---------- */
+.heat-card { min-height: 0; position: relative; }
+.heat-wrap { position: relative; overflow-x: auto; padding-bottom: 4px; }
+.heat { display: grid; grid-template-columns: 38px repeat(24, minmax(18px, 1fr)); gap: 3px; min-width: 560px; }
+.heat-hour { font-size: 11px; color: var(--muted); text-align: left; padding-bottom: 2px; white-space: nowrap; }
+.heat-day { font-size: 12px; color: var(--muted); font-weight: 600; align-self: center; }
+.heat-cell { height: 26px; border-radius: 6px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); transition: transform .15s ease; }
+.heat-cell:hover { transform: scale(1.12); box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--accent); position: relative; z-index: 1; }
+.h1 { background: color-mix(in srgb, var(--accent) 22%, var(--card)); box-shadow: none; }
+.h2 { background: color-mix(in srgb, var(--accent) 45%, var(--card)); box-shadow: none; }
+.h3 { background: color-mix(in srgb, var(--accent) 70%, var(--card)); box-shadow: none; }
+.h4 { background: var(--accent); box-shadow: none; }
+.heat-legend { display: flex; align-items: center; gap: 4px; justify-content: flex-end; font-size: 12px; margin-top: 10px; }
+.heat-legend i { width: 16px; height: 12px; border-radius: 3px; }
+.heat-legend i.h0 { background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); }
+.heat-legend i.h1, .heat-legend i.h2, .heat-legend i.h3, .heat-legend i.h4 { box-shadow: none; }
+.heat-legend span:first-child { margin-right: 4px; } .heat-legend span:last-child { margin-left: 4px; }
+.heat-tip { transform: translate(-50%, calc(-100% - 8px)); white-space: nowrap; min-width: 0; }
+
+/* ---------- TV mode ---------- */
+.tv-btn { margin-left: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.tv-btn:hover { color: var(--text); }
+.lh-tvbar { display: none; }
+body.tv { overflow: hidden; }
+body.tv .wrap > :not(#stats), body.tv #stats > :not(#live-box), body.tv .glow { display: none !important; }
+body.tv .wrap { max-width: none; padding: 0; }
+body.tv .live-hero { position: fixed; inset: 0; z-index: 50; margin: 0; border-radius: 0; border: 0; padding: clamp(20px, 4vh, 48px) clamp(24px, 4vw, 64px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, .8fr); gap: clamp(16px, 3vh, 36px);
+  grid-template-areas: "bar bar" "main swarm" "chart chart"; }
+body.tv .lh-tvbar { grid-area: bar; display: flex; align-items: center; gap: 16px; }
+body.tv .lh-tvsite { font-size: clamp(18px, 2.4vh, 28px); font-weight: 750; }
+body.tv .lh-clock { margin-left: auto; font-size: clamp(18px, 2.4vh, 28px); font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
+body.tv .lh-tvbar kbd { font: inherit; font-size: 11px; border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; margin-left: 4px; color: var(--muted); }
+body.tv .lh-main { grid-area: main; justify-content: center; }
+body.tv .lh-swarm { grid-area: swarm; display: block; min-height: 0; }
+body.tv .lh-chart { grid-area: chart; }
+body.tv .lh-num { font-size: clamp(110px, 24vh, 300px); margin: 2vh 0 1vh; }
+body.tv .lh-label { font-size: clamp(18px, 3vh, 34px); }
+body.tv .lh-kicker { font-size: clamp(14px, 2vh, 20px); }
+body.tv .lh-kicker .pulse { width: 14px; height: 14px; }
+body.tv .tv-btn, body.tv .lh-tick { display: none; }
+body.tv .lh-page { font-size: clamp(14px, 1.9vh, 20px); padding: 6px 14px; }
+body.tv .lh-page span { max-width: 320px; }
+body.tv .lh-chart-head, body.tv .lh-axis { font-size: clamp(12px, 1.6vh, 16px); }
+body.tv .lh-plot .line { stroke-width: 3; }
+body.tv .lh-now-dot { width: 16px; height: 16px; margin: -8px 0 0 -8px; }
+@media (max-width: 800px) { body.tv .live-hero { grid-template-columns: 1fr; grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "bar" "main" "swarm" "chart"; } }
+
+/* ---------- Share link and alerts ---------- */
+.owner-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 18px; }
+.owner-cards .card > p.muted:first-of-type { margin: 0 0 14px; }
+.share-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.ghost-link { color: var(--text); font-weight: 600; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; text-decoration: none; }
+.ghost-link:hover { border-color: var(--muted); }
+.switch-row { display: flex; gap: 10px; align-items: flex-start; font-weight: 600; line-height: 2; }
+.switch-row > input { margin-top: 9px; }
+.switch-row input[type=number] { width: 84px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); font: inherit; text-align: center; }
+.alert-how { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 14px 26px; }
+.alert-how.off { opacity: .45; pointer-events: none; }
+.check { display: inline-flex; align-items: center; gap: 8px; }
+.tg-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tg-connect { font-weight: 600; color: #229ED9; }
+.tg-linked { color: var(--good); font-weight: 600; font-size: 13px; }
+.link-btn { border: 0; background: none; padding: 0 0 0 6px; color: var(--muted); text-decoration: underline; font: inherit; cursor: pointer; }
+.alert-save { display: flex; align-items: center; gap: 12px; }
+.view-only { display: none; margin-left: 10px; font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+@media (max-width: 900px) { .owner-cards { grid-template-columns: 1fr; } }
+
+/* Shared (view-only) dashboard: no account, no editing. */
+body.shared .account, body.shared #add-site-btn, body.shared .setup, body.shared .owner-cards,
+body.shared .funnel-admin { display: none !important; }
+body.shared .view-only { display: inline-block; }
+body.shared #site { pointer-events: none; appearance: none; -webkit-appearance: none; background-image: none; }

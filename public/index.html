@@ -12,6 +12,7 @@
 <div class="wrap">
   <header class="topbar">
     <a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28"><span>{{APP_NAME}}</span></a>
+    <span class="view-only" id="view-only">View only</span>
     <div class="account">
       <a class="trial hidden" id="trial" href="/settings#plan"><span id="trial-text"></span><span class="sep" aria-hidden="true"></span><b>Choose a plan</b></a>
       <div class="picker">
@@ -80,8 +81,16 @@
 
   <main id="stats" class="hidden">
     <section class="card live-hero" id="live-box" aria-label="Live visitors">
+      <div class="lh-tvbar">
+        <span class="lh-tvsite" id="tv-site"></span>
+        <span class="lh-clock" id="tv-clock"></span>
+        <button type="button" class="ghost" id="tv-exit">Exit TV mode <kbd>Esc</kbd></button>
+      </div>
       <div class="lh-main">
-        <div class="lh-kicker"><span class="pulse" aria-hidden="true"></span><span>Live</span><span class="lh-tick" id="live-tick">updates every 10 s</span></div>
+        <div class="lh-kicker"><span class="pulse" aria-hidden="true"></span><span>Live</span><span class="lh-tick" id="live-tick">updates every 10 s</span>
+          <button type="button" class="ghost tv-btn" id="tv-btn" title="Full screen live view for an office TV">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 21h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>TV mode</button>
+        </div>
         <div class="lh-num" id="realtime" role="status" aria-live="polite" aria-atomic="true">0</div>
         <div class="lh-label" id="live-label">visitors on your site right now</div>
         <div class="lh-pages" id="live-pages"></div>
@@ -154,6 +163,18 @@
         </div>
         <div class="list"></div>
       </section>
+      <section class="card wide heat-card" id="heat">
+        <div class="panel-title">
+          <h2>Best time</h2>
+          <p class="muted" id="heat-best">When your visitors show up, by weekday and hour.</p>
+        </div>
+        <div class="heat-wrap">
+          <div class="heat" id="heat-grid" role="img" aria-label="Visitors by weekday and hour"></div>
+        </div>
+        <div class="tooltip heat-tip hidden" id="heat-tip" role="status"></div>
+        <div class="heat-legend" aria-hidden="true"><span class="muted">Fewer</span><i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><span class="muted">More visitors</span></div>
+        <table class="sr-only" id="heat-table"></table>
+      </section>
       <section class="card panel wide bots-panel" data-panel="bots" id="bots">
         <div class="panel-title">
           <h2>Bots</h2>
@@ -176,11 +197,50 @@
         <button type="button" class="ghost" id="copy">Copy</button>
       </div>
       <p class="muted">Track a goal from your own code: <code>analytics('Signup')</code></p>
+      <p class="muted">Clicks on links to other sites and file downloads (PDF, ZIP…) show up in Goals on their own. To track broken links, put the same tag on your "page not found" page with <code>data-404</code> added.</p>
       <div class="setup-actions">
         <span class="muted" id="site-status"></span>
         <button class="danger ghost" id="delete-site" type="button">Remove site</button>
       </div>
     </section>
+
+    <div class="owner-cards">
+      <section class="card share-card" id="share-card">
+        <h2>Share this dashboard</h2>
+        <p class="muted">Send a link to a client or teammate. They see these stats without logging in and can't change anything.</p>
+        <div class="share-off" id="share-off">
+          <button type="button" class="primary" id="share-on-btn">Create share link</button>
+        </div>
+        <div class="share-on hidden" id="share-on">
+          <div class="snippet-row"><input type="text" id="share-url" readonly aria-label="Share link"><button type="button" class="ghost" id="share-copy">Copy</button></div>
+          <div class="share-actions">
+            <a class="ghost-link" id="share-open" target="_blank" rel="noopener">Open</a>
+            <button type="button" class="ghost" id="share-new">New link</button>
+            <button type="button" class="ghost danger" id="share-off-btn">Turn off</button>
+          </div>
+          <p class="muted small">"New link" stops the old one from working.</p>
+        </div>
+        <p class="error" id="share-error" role="alert"></p>
+      </section>
+
+      <section class="card alert-card" id="alert-card">
+        <h2>Traffic alerts</h2>
+        <p class="muted">Get a message when a crowd shows up, so you can watch it live.</p>
+        <form id="alert-form">
+          <label class="switch-row"><input type="checkbox" id="alert-on"><span>Alert me when <input type="number" id="alert-threshold" min="1" max="1000000" value="20" aria-label="Visitors"> or more people are on the site at once</span></label>
+          <div class="alert-how" id="alert-how">
+            <label class="check"><input type="checkbox" id="alert-email" checked> Email me</label>
+            <div class="tg-row hidden" id="tg-row">
+              <label class="check"><input type="checkbox" id="alert-tg"> Telegram</label>
+              <a class="tg-connect hidden" id="tg-connect" target="_blank" rel="noopener">Connect Telegram</a>
+              <span class="tg-linked hidden" id="tg-linked">Connected ✓ <button type="button" class="link-btn" id="tg-unlink">Disconnect</button></span>
+            </div>
+          </div>
+          <div class="alert-save"><button type="submit" class="primary">Save</button><span class="note" id="alert-msg" role="status"></span></div>
+          <p class="muted small">At most one alert per hour for each site.</p>
+        </form>
+      </section>
+    </div>
   </main>
   <p class="credit"><a href="https://db-ip.com">IP Geolocation by DB-IP</a></p>
 </div>
