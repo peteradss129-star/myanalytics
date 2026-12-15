@@ -182,15 +182,6 @@ test('tracker sends outbound clicks, downloads and 404s on its own', async () =>
   assert.match(js, /data-404/);
 });
 
-test('heatmap: visitors by weekday and hour', async () => {
-  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'heat.com' } })).status, 201);
-  await event('heat.com');
-  const s = (await req('/api/stats?site=heat.com&tzo=330', { cookie: alice })).data;
-  const now = new Date(Date.now() + 330 * 60_000);
-  assert.deepEqual(s.heatmap, [{ dow: now.getUTCDay(), hour: now.getUTCHours(), visitors: 1 }]);
-  await req('/api/sites?domain=heat.com', { method: 'DELETE', cookie: alice });
-});
-
 let carol;
 const carolCookie = async () => carol || (carol = (await req('/api/signup', { method: 'POST',
   body: { email: 'carol@example.com', password: 'carol-password' } })).cookie);

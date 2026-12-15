@@ -902,12 +902,6 @@ function stats(domain, q) {
       FROM events, json_each(events.props) AS j WHERE ${w.sql} AND props IS NOT NULL AND j.key = ?
       GROUP BY j.value ORDER BY visitors DESC, label LIMIT 50`).all(...w.params, propKey) : [];
 
-  // Best time: visitors by weekday (0 = Sunday) and hour, in the viewer's time zone.
-  const shifted = `(ts / 1000 + ${tzo * 60})`;
-  const heatmap = all(`SELECT CAST(strftime('%w', ${shifted}, 'unixepoch') AS INTEGER) AS dow,
-      CAST(strftime('%H', ${shifted}, 'unixepoch') AS INTEGER) AS hour, COUNT(DISTINCT visitor_id) AS visitors
-      FROM events WHERE ${w.sql} AND name = 'pageview' GROUP BY dow, hour`);
-
   // Bots: the date range applies, visitor filters do not (bots have no visits to filter).
   const botQ = (sql, a = start, b = end) => db.prepare(sql).all(domain, a, b);
   const botTotal = (a, b) => botQ('SELECT COUNT(*) AS n FROM bots WHERE domain = ? AND ts >= ? AND ts <= ?', a, b)[0].n;
@@ -947,7 +941,6 @@ function stats(domain, q) {
     goals,
     prop_keys: propKeys, prop: propKey, props: propValues,
     funnel: funnelOut,
-    heatmap,
     bots,
   };
 }

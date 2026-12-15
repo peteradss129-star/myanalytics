@@ -552,55 +552,6 @@
       list.appendChild(more);
     }
   }
-  // ---------- Best time heatmap ----------
-  // Weekday rows (Monday first) by 24 hour columns. One hue, five steps light to dark.
-  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-  const hourLabel = h => (h % 12 || 12) + (h < 12 ? ' AM' : ' PM');
-  const hourShort = h => (h % 12 || 12) + (h < 12 ? 'a' : 'p');
-  function renderHeatmap(d) {
-    const grid = $('heat-grid'), tip = $('heat-tip'), table = $('heat-table');
-    grid.textContent = ''; table.textContent = '';
-    const cells = new Map((d.heatmap || []).map(r => [r.dow * 24 + r.hour, r.visitors]));
-    const max = Math.max(0, ...cells.values());
-    // Square root, so one very busy hour does not flatten all the others into one shade.
-    const step = v => !v ? 0 : Math.min(4, 1 + Math.floor(Math.sqrt(v / max) * 3.999));
-    grid.appendChild(el('span', 'heat-corner'));
-    for (let h = 0; h < 24; h++) grid.appendChild(el('span', 'heat-hour', h % 3 === 0 ? hourShort(h) : ''));
-    const head = el('tr'); head.appendChild(el('th', null, 'Day'));
-    for (let h = 0; h < 24; h++) head.appendChild(el('th', null, hourLabel(h)));
-    table.appendChild(head);
-    let best = null;
-    for (const dow of DAY_ORDER) {
-      grid.appendChild(el('span', 'heat-day', DAYS[dow]));
-      const tr = el('tr'); tr.appendChild(el('th', null, DAYS[dow]));
-      for (let h = 0; h < 24; h++) {
-        const v = cells.get(dow * 24 + h) || 0;
-        if (v && (!best || v > best.v)) best = { dow, h, v };
-        const c = el('span', 'heat-cell h' + step(v));
-        c.dataset.tip = `${DAYS[dow]} ${hourLabel(h)}–${hourLabel((h + 1) % 24)} · ${fmtNum(v)} visitor${v === 1 ? '' : 's'}`;
-        grid.appendChild(c);
-        tr.appendChild(el('td', null, String(v)));
-      }
-      table.appendChild(tr);
-    }
-    $('heat-best').textContent = best
-      ? `Most visitors come on ${DAYS[best.dow]} between ${hourLabel(best.h)} and ${hourLabel((best.h + 1) % 24)}. Post and run ads around then.`
-      : 'No visits in this period yet.';
-    $('heat').classList.toggle('is-empty', !best);
-  }
-  {
-    const grid = $('heat-grid'), tip = $('heat-tip');
-    grid.addEventListener('mouseover', e => {
-      const c = e.target.closest('.heat-cell'); if (!c) return;
-      const r = c.getBoundingClientRect(), box = $('heat').getBoundingClientRect();
-      tip.textContent = c.dataset.tip; tip.classList.remove('hidden');
-      tip.style.left = Math.min(box.width - 10, Math.max(10, r.left - box.left + r.width / 2)) + 'px';
-      tip.style.top = (r.top - box.top) + 'px';
-    });
-    grid.addEventListener('mouseleave', () => tip.classList.add('hidden'));
-  }
-
   // ---------- Bots ----------
   // Bots have no visits to filter by, so their rows are plain lines, not filter buttons.
   const BOT_KEYS = { bots_list: 'list', bot_kinds: 'kinds', bot_pages: 'pages' };
@@ -857,7 +808,6 @@
       $('stats').classList.remove('loading');
       setLive(d.realtime);
       renderBotsPill(d.bots);
-      renderHeatmap(d);
       if (state.tv && !document.body.classList.contains('tv')) setTv(true);
       pollLive();
       $('site-status').textContent = d.pageviews || Object.keys(state.filters).length ? ''

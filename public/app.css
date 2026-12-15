@@ -295,25 +295,6 @@ pre { flex: 1; margin: 0; background: var(--raise); border: 1px solid var(--line
 .auth .label-row a:hover { text-decoration: underline; }
 .auth .done { margin: 18px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--wash); line-height: 1.5; }
 
-/* ---------- Best time heatmap ---------- */
-.heat-card { min-height: 0; position: relative; }
-.heat-wrap { position: relative; overflow-x: auto; padding-bottom: 4px; }
-.heat { display: grid; grid-template-columns: 38px repeat(24, minmax(18px, 1fr)); gap: 3px; min-width: 560px; }
-.heat-hour { font-size: 11px; color: var(--muted); text-align: left; padding-bottom: 2px; white-space: nowrap; }
-.heat-day { font-size: 12px; color: var(--muted); font-weight: 600; align-self: center; }
-.heat-cell { height: 26px; border-radius: 6px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); transition: transform .15s ease; }
-.heat-cell:hover { transform: scale(1.12); box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--accent); position: relative; z-index: 1; }
-.h1 { background: color-mix(in srgb, var(--accent) 22%, var(--card)); box-shadow: none; }
-.h2 { background: color-mix(in srgb, var(--accent) 45%, var(--card)); box-shadow: none; }
-.h3 { background: color-mix(in srgb, var(--accent) 70%, var(--card)); box-shadow: none; }
-.h4 { background: var(--accent); box-shadow: none; }
-.heat-legend { display: flex; align-items: center; gap: 4px; justify-content: flex-end; font-size: 12px; margin-top: 10px; }
-.heat-legend i { width: 16px; height: 12px; border-radius: 3px; }
-.heat-legend i.h0 { background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); }
-.heat-legend i.h1, .heat-legend i.h2, .heat-legend i.h3, .heat-legend i.h4 { box-shadow: none; }
-.heat-legend span:first-child { margin-right: 4px; } .heat-legend span:last-child { margin-left: 4px; }
-.heat-tip { transform: translate(-50%, calc(-100% - 8px)); white-space: nowrap; min-width: 0; }
-
 /* ---------- TV mode ---------- */
 .tv-btn { margin-left: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .tv-btn:hover { color: var(--text); }

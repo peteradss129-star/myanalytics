@@ -99,7 +99,6 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 - World map: [Natural Earth](https://www.naturalearthdata.com) (public domain) ke 1:110m countries, Equal Earth projection mein. Dobara banane ke liye `tools/build-world.js` dekhiye.
 - Script `/js/s.js` par aur events `/e` par jaate hain. Ye naam ad blockers ki lists mein nahi hote. Purane `/script.js` aur `/api/event` bhi chalte rehte hain.
 - Script apne aap **outbound link clicks** (`Outbound Link: Click`) aur **file downloads** (`File Download`, jaise PDF, ZIP) goals me bhejta hai, link ke saath. Band karna ho to script tag me `data-auto="off"`. **404 pages** ke liye "page not found" page par wahi script tag `data-404` ke saath lagaiye.
-- **Best time** heatmap: hafte ke din × ghante, viewer ke time zone me, filters ke saath.
 - **TV mode**: LIVE card par button, ya URL me `?tv=1`. Full screen live view, office TV ke liye.
 - **Share link**: `/share/<secret>` par bina login read-only dashboard. "New link" purana link band kar deta hai, "Turn off" sab band.
 - **Traffic alerts**: X ya zyada log ek saath online hon to email aur/ya Telegram. Har site ke liye ek ghante me zyada se zyada ek alert.
