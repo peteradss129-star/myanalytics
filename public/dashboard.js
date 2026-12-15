@@ -304,7 +304,6 @@
     series.forEach((p, i) => { const r = el('tr'); r.append(el('td', null, bucketLabel(p.t, d.bucket, true)), el('td', null, cur[i] == null ? '–' : m.fmt(cur[i])), el('td', null, prev[i] == null ? '–' : m.fmt(prev[i]))); table.appendChild(r); });
   }
   let resizeTimer;
-  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => lastData && chart(lastData), 120); });
   window.addEventListener('themechange', () => lastData && chart(lastData));
 
   // ---------- Breakdown panels ----------
@@ -581,56 +580,173 @@
       list.appendChild(more);
     }
   }
-  // ---------- Live counter ----------
-  // Polls a small endpoint every 10 s; the number counts up or down to its new value.
-  let liveShown = 0, liveAnim;
+  // ---------- Live card ----------
+  // Polls a small endpoint every 10 s. The number rolls like an odometer, the line shows
+  // visitors per minute for the last 30 minutes, and each visitor online is a bubble
+  // with their country's flag.
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs) => { const e = document.createElementNS(SVG_NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  let liveShown = null, lastLive = null;
+
   function setLive(n) {
     const box = $('live-box'), num = $('realtime');
     box.classList.toggle('quiet', !n);
-    if (n === liveShown) { num.textContent = fmtNum(n); return; }
-    const from = liveShown; liveShown = n;
-    cancelAnimationFrame(liveAnim);
-    if (reduceMotion.matches) { num.textContent = fmtNum(n); return; }
-    box.classList.remove('bump'); void box.offsetWidth; box.classList.add('bump');
-    const t0 = performance.now(), dur = 600;
-    const step = t => {
-      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-      num.textContent = fmtNum(Math.round(from + (n - from) * e));
-      if (k < 1) liveAnim = requestAnimationFrame(step);
-    };
-    liveAnim = requestAnimationFrame(step);
-  }
-  function renderSpark(minutes) {
-    const svg = $('live-spark'); svg.textContent = '';
-    const ns = 'http://www.w3.org/2000/svg', H = 28, max = Math.max(1, ...minutes);
-    minutes.forEach((v, i) => {
-      const h = v ? Math.max(3, (v / max) * H) : 1.5;
-      const r = document.createElementNS(ns, 'rect');
-      r.setAttribute('x', i * 3); r.setAttribute('y', H - h); r.setAttribute('width', 2); r.setAttribute('height', h);
-      r.setAttribute('rx', v ? 1 : 0);
-      r.setAttribute('class', v ? 'on' : 'off');
-      const tip = document.createElementNS(ns, 'title');
-      const ago = 29 - i;
-      tip.textContent = `${v} visitor${v === 1 ? '' : 's'} · ${ago ? ago + ' min ago' : 'this minute'}`;
-      r.appendChild(tip);
-      svg.appendChild(r);
+    $('live-label').textContent = n === 0 ? 'no one on your site right now' : n === 1 ? 'visitor on your site right now' : 'visitors on your site right now';
+    if (n === liveShown) return;
+    liveShown = n;
+    const text = n < 1e4 ? String(n) : fmtNum(n);
+    // Keep the reels already there so digits roll from their old value.
+    const old = [...num.querySelectorAll('.digit, .char')];
+    num.textContent = '';
+    const sr = el('span', 'sr-only', fmtNum(n) + ' online now');
+    num.appendChild(sr);
+    const offset = old.length - text.length;
+    [...text].forEach((ch, i) => {
+      if (!/\d/.test(ch)) { const c = el('span', 'char', ch); c.setAttribute('aria-hidden', 'true'); num.appendChild(c); return; }
+      const prev = old[i + offset];
+      const wrap = prev && prev.classList.contains('digit') ? prev : el('span', 'digit');
+      wrap.setAttribute('aria-hidden', 'true');
+      let reel = wrap.querySelector('.reel');
+      if (!reel) {
+        reel = el('span', 'reel');
+        for (let d = 0; d <= 9; d++) reel.appendChild(el('span', null, String(d)));
+        reel.style.transform = 'translateY(0)';
+        wrap.appendChild(reel);
+      }
+      num.appendChild(wrap);
+      const target = `translateY(-${Number(ch)}em)`;
+      if (reduceMotion.matches) reel.style.transform = target;
+      else requestAnimationFrame(() => requestAnimationFrame(() => { reel.style.transform = target; }));
     });
   }
+
+  // Smooth line through the points (Catmull-Rom as cubic Béziers), kept inside the plot.
+  function smoothPath(pts) {
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      const c1y = Math.min(90, Math.max(0, p1[1] + (p2[1] - p0[1]) / 6));
+      const c2y = Math.min(90, Math.max(0, p2[1] - (p3[1] - p1[1]) / 6));
+      d += ` C${p1[0] + (p2[0] - p0[0]) / 6},${c1y} ${p2[0] - (p3[0] - p1[0]) / 6},${c2y} ${p2[0]},${p2[1]}`;
+    }
+    return d;
+  }
+  let sparkDrawn = false;
+  function renderSpark(minutes) {
+    const svg = $('live-spark'); svg.textContent = '';
+    const max = Math.max(1, ...minutes);
+    const pts = minutes.map((v, i) => [(i / 29) * 300, 86 - (v / max) * 76]);
+    const defs = svgEl('defs');
+    const grad = svgEl('linearGradient', { id: 'live-grad', x1: 0, y1: 0, x2: 0, y2: 1 });
+    const s1 = svgEl('stop', { offset: '0%' }); s1.style.cssText = 'stop-color: var(--good); stop-opacity: .32';
+    const s2 = svgEl('stop', { offset: '100%' }); s2.style.cssText = 'stop-color: var(--good); stop-opacity: 0';
+    grad.append(s1, s2); defs.appendChild(grad); svg.appendChild(defs);
+    for (const y of [10, 48, 86]) svg.appendChild(svgEl('line', { class: 'grid', x1: 0, x2: 300, y1: y, y2: y }));
+    const line = smoothPath(pts);
+    svg.appendChild(svgEl('path', { class: 'area', d: `${line} L300,90 L0,90 Z`, fill: 'url(#live-grad)' }));
+    svg.appendChild(svgEl('path', { class: 'line', d: line }));
+    if (!sparkDrawn && !reduceMotion.matches) {
+      svg.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 1100, easing: 'ease-out' });
+    }
+    sparkDrawn = true;
+    const dot = $('live-dot');
+    dot.style.left = '100%'; dot.style.top = (pts[29][1] / 90) * 100 + '%';
+    const peak = Math.max(...minutes);
+    $('live-peak').textContent = peak ? `Peak ${fmtNum(peak)} / min` : '';
+  }
+  // Hover: a guide line, a ring on the point and the minute's count.
+  {
+    const plot = $('live-spark').parentElement, tip = $('live-tip');
+    const ring = el('span', 'lh-hover-dot hidden'); plot.appendChild(ring);
+    plot.addEventListener('mousemove', e => {
+      if (!lastLive) return;
+      const r = plot.getBoundingClientRect();
+      const i = Math.max(0, Math.min(29, Math.round(((e.clientX - r.left) / r.width) * 29)));
+      const v = lastLive.minutes[i], max = Math.max(1, ...lastLive.minutes);
+      const x = (i / 29) * 100, y = ((86 - (v / max) * 76) / 90) * 100;
+      ring.style.left = x + '%'; ring.style.top = y + '%'; ring.classList.remove('hidden');
+      const ago = 29 - i;
+      tip.textContent = `${fmtNum(v)} visitor${v === 1 ? '' : 's'} · ${ago ? ago + ' min ago' : 'this minute'}`;
+      tip.style.left = Math.min(88, Math.max(12, x)) + '%'; tip.classList.remove('hidden');
+    });
+    plot.addEventListener('mouseleave', () => { tip.classList.add('hidden'); ring.classList.add('hidden'); });
+  }
+
+  // Bubbles sit on a sunflower spiral, so any number of them packs evenly around the middle.
+  let swarmKey = '', swarmFlags = [];
+  function renderSwarm(countries, total) {
+    const box = $('live-swarm');
+    const MAX = 18;
+    const flags = [];
+    for (const c of countries) for (let i = 0; i < c.visitors && flags.length < MAX; i++) flags.push(c.label);
+    const extra = total - flags.length;
+    const key = flags.join() + '|' + extra + '|' + box.clientWidth;
+    if (key === swarmKey) return;
+    swarmKey = key;
+    box.textContent = '';
+    if (!total) {
+      box.appendChild(el('div', 'empty-note', 'Quiet right now. New visitors pop up here.'));
+      swarmFlags = []; return;
+    }
+    const W = box.clientWidth || 240, H = box.clientHeight || 140;
+    const n = flags.length + (extra > 0 ? 1 : 0);
+    const size = n > 12 ? 28 : n > 6 ? 34 : 40;
+    const items = extra > 0 ? [...flags, '+' + fmtNum(extra)] : flags;
+    // Greedy packing: walk a fine spiral out from the centre (stretched to the box's shape)
+    // and give each bubble the first spot that clears the ones already placed.
+    const placed = [], gap = 6, ax = W / Math.max(W, H), ay = H / Math.max(W, H);
+    for (let k = 0; placed.length < items.length && k < 4000; k++) {
+      const a = k * 2.39996, r = 3 * Math.sqrt(k);
+      const x = W / 2 + r * Math.cos(a) * ax * 1.6, y = H / 2 + r * Math.sin(a) * ay * 1.6;
+      if (x < size / 2 || x > W - size / 2 || y < size / 2 || y > H - size / 2) continue;
+      if (placed.every(([px, py]) => Math.hypot(px - x, py - y) >= size + gap)) placed.push([x, y]);
+    }
+    items.slice(0, placed.length).forEach((f, i) => {
+      const [x, y] = placed[i];
+      const more = f.startsWith('+');
+      const known = /^[A-Z]{2}$/.test(f);
+      const b = el('span', 'bub' + (more ? ' more' : known ? '' : ' dot'), more ? f : known ? flag(f) : '');
+      if (!more) b.title = known ? countryName(f) : 'Unknown location';
+      b.style.cssText = `left:${x}px;top:${y}px;--s:${size}px;--d:${(3 + (i * 7 % 5) * 0.7).toFixed(1)}s;` +
+        `--delay:-${(i * 1.3 % 4).toFixed(1)}s;--fx:${(i % 2 ? 1 : -1) * (2 + i % 3)}px;--fy:${(i % 3 ? -1 : 1) * (2 + i % 3)}px`;
+      if (swarmFlags[i] === f) b.style.animation = 'float var(--d) ease-in-out var(--delay) infinite alternate';  // no pop for ones already there
+      box.appendChild(b);
+    });
+    swarmFlags = items;
+  }
+
+  function renderLivePages(pages) {
+    const box = $('live-pages'); box.textContent = '';
+    for (const p of pages) {
+      const chip = el('span', 'lh-page');
+      chip.title = `${p.visitors} reading ${p.label} now`;
+      chip.append(el('i', 'eye', '●'), el('span', null, p.label), el('b', null, fmtNum(p.visitors)));
+      box.appendChild(chip);
+    }
+  }
+
   let liveSeq = 0;
   function pollLive() {
     if (!state.site || document.hidden) return;
     const my = ++liveSeq, site = state.site;
     api('/api/live?site=' + encodeURIComponent(site)).then(l => {
       if (my !== liveSeq || site !== state.site) return;
+      lastLive = l;
       setLive(l.visitors);
       renderSpark(l.minutes);
+      renderSwarm(l.countries, l.visitors);
+      renderLivePages(l.pages);
       $('bots-live').textContent = fmtNum(l.bots);
       $('bots-live-wrap').classList.toggle('hidden', !l.bots);
     }).catch(() => {});
   }
   setInterval(pollLive, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLive(); });
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => {
+    if (lastData) chart(lastData);
+    if (lastLive) renderSwarm(lastLive.countries, lastLive.visitors);
+  }, 120); });
 
   function renderBotsPill(b) {
     $('bots-total').textContent = fmtNum(b.total);

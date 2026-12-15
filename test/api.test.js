@@ -164,6 +164,8 @@ test('bots are counted apart and never as visitors', async () => {
   assert.equal(l.data.bots, 4);
   assert.equal(l.data.minutes.length, 30);
   assert.equal(l.data.minutes[29], 1);
+  assert.deepEqual(l.data.pages, [{ label: '/', visitors: 1 }]);
+  assert.equal(l.data.countries.length, 1);
   assert.equal((await req('/api/live?site=legacy.com', { cookie: alice })).status, 404);
   // Bots on a site nobody added are still refused.
   assert.equal((await event('nobody-added-this.com', 'pageview', { ua: g })).status, 403);

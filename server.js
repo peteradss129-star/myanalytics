@@ -928,8 +928,8 @@ function stats(domain, q) {
   };
 }
 
-// Small and cheap, for the dashboard's live counter: visitors and bots in the last
-// 5 minutes, and visitors per minute over the last 30 minutes (oldest first).
+// Small and cheap, for the dashboard's live card: visitors and bots in the last 5 minutes,
+// visitors per minute over the last 30 minutes (oldest first), and where and what now.
 function live(domain) {
   const now = Date.now();
   const since = now - 5 * 60_000;
@@ -943,6 +943,11 @@ function live(domain) {
     visitors: db.prepare('SELECT COUNT(DISTINCT visitor_id) AS n FROM events WHERE domain = ? AND ts >= ?').get(domain, since).n,
     bots: db.prepare('SELECT COUNT(*) AS n FROM bots WHERE domain = ? AND ts >= ?').get(domain, since).n,
     minutes: perMin,
+    // Counts only, never single visitors: where people are and what they read right now.
+    countries: db.prepare(`SELECT country AS label, COUNT(DISTINCT visitor_id) AS visitors FROM events
+      WHERE domain = ? AND ts >= ? GROUP BY country ORDER BY visitors DESC, label LIMIT 40`).all(domain, since),
+    pages: db.prepare(`SELECT pathname AS label, COUNT(DISTINCT visitor_id) AS visitors FROM events
+      WHERE domain = ? AND ts >= ? AND name = 'pageview' GROUP BY pathname ORDER BY visitors DESC, label LIMIT 3`).all(domain, since),
   };
 }
 

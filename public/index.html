@@ -40,13 +40,6 @@
       <select id="site" aria-label="Website"></select>
       <button id="add-site-btn" type="button" class="ghost" title="Add a website">+ Add site</button>
     </div>
-    <div class="live-card" id="live-box" title="Visitors in the last 5 minutes. Updates every 10 seconds.">
-      <span class="pulse" aria-hidden="true"></span>
-      <div class="live-text" role="status" aria-live="polite" aria-atomic="true">
-        <b class="live-num" id="realtime">0</b><span class="live-label">online now</span>
-      </div>
-      <svg class="live-spark" id="live-spark" viewBox="0 0 89 28" width="89" height="28" role="img" aria-label="Visitors per minute, last 30 minutes"></svg>
-    </div>
     <a class="bots-pill" id="bots-pill" href="#bots" title="Bots that ran your pages in this period. They are not counted as visitors.">
       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8V4M9 13h.01M15 13h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       <b id="bots-total">0</b> bots<span class="bots-live hidden" id="bots-live-wrap"> · <b id="bots-live">0</b> now</span>
@@ -86,6 +79,24 @@
   </section>
 
   <main id="stats" class="hidden">
+    <section class="card live-hero" id="live-box" aria-label="Live visitors">
+      <div class="lh-main">
+        <div class="lh-kicker"><span class="pulse" aria-hidden="true"></span><span>Live</span><span class="lh-tick" id="live-tick">updates every 10 s</span></div>
+        <div class="lh-num" id="realtime" role="status" aria-live="polite" aria-atomic="true">0</div>
+        <div class="lh-label" id="live-label">visitors on your site right now</div>
+        <div class="lh-pages" id="live-pages"></div>
+      </div>
+      <div class="lh-chart">
+        <div class="lh-chart-head"><span>Visitors per minute</span><span class="muted" id="live-peak"></span></div>
+        <div class="lh-plot">
+          <svg id="live-spark" viewBox="0 0 300 90" preserveAspectRatio="none" role="img" aria-label="Visitors per minute, last 30 minutes"></svg>
+          <span class="lh-now-dot" id="live-dot" aria-hidden="true"></span>
+          <div class="lh-tip hidden" id="live-tip" role="status"></div>
+        </div>
+        <div class="lh-axis"><span>30 min ago</span><span>15 min</span><span>now</span></div>
+      </div>
+      <div class="lh-swarm" id="live-swarm" aria-hidden="true"></div>
+    </section>
     <section class="card overview">
       <div class="kpis" id="kpis" role="tablist" aria-label="Metric shown in the chart"></div>
       <div class="chart-head">
