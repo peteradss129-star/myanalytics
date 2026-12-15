@@ -153,4 +153,87 @@ async function checkSite(domain, { allowPrivate = false, url: start = `https://$
   return { ok: true, status: res.status, ms: res.ms, url, sslExpires, warnings };
 }
 
-module.exports = { checkSite, isPrivate, explainError, explainStatus };
+// ---------- Can AI read the site? robots.txt and llms.txt ----------
+// The robots.txt names AI companies honour. "Live answers" fetch a page the moment someone asks
+// the assistant; "search" builds the AI's search index; "training" collects text to train models.
+const AI_AGENTS = [
+  ['GPTBot', 'OpenAI', 'training'], ['OAI-SearchBot', 'ChatGPT', 'search'], ['ChatGPT-User', 'ChatGPT', 'live'],
+  ['ClaudeBot', 'Anthropic', 'training'], ['Claude-SearchBot', 'Claude', 'search'], ['Claude-User', 'Claude', 'live'],
+  ['PerplexityBot', 'Perplexity', 'search'], ['Perplexity-User', 'Perplexity', 'live'],
+  ['Google-Extended', 'Gemini', 'training'], ['Applebot-Extended', 'Apple Intelligence', 'training'],
+  ['meta-externalagent', 'Meta AI', 'training'], ['CCBot', 'Common Crawl', 'training'],
+];
+
+// GET with redirects (same rules as checkSite). Resolves the final response.
+async function fetchFollow(url, allowPrivate) {
+  for (let hop = 0; hop <= 5; hop++) {
+    const res = await request(url, allowPrivate);
+    if (res.status >= 300 && res.status < 400 && res.headers.location) {
+      url = new URL(res.headers.location, url).href;
+      if (!/^https?:$/.test(new URL(url).protocol)) return res;
+      continue;
+    }
+    return res;
+  }
+  const e = new Error('Too many redirects'); e.code = 'EREDIRECT'; throw e;
+}
+
+// robots.txt -> [{ agents: ['gptbot'], rules: [{ allow, pattern }] }] (RFC 9309 groups).
+function parseRobots(text) {
+  const groups = []; let cur = null, lastWasAgent = false;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const key = m[1].toLowerCase(), val = m[2].trim();
+    if (key === 'user-agent') {
+      if (!cur || !lastWasAgent) { cur = { agents: [], rules: [] }; groups.push(cur); }
+      cur.agents.push(val.toLowerCase()); lastWasAgent = true;
+    } else if ((key === 'allow' || key === 'disallow') && cur) {
+      if (val) cur.rules.push({ allow: key === 'allow', pattern: val });
+      lastWasAgent = false;
+    } else lastWasAgent = false;
+  }
+  return groups;
+}
+const ruleMatches = (pattern, path) => new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, c => c === '$' ? c : '\\' + c)
+  .replace(/\*/g, '.*').replace(/\$(?!$)/g, '\\$')).test(path);
+
+// What one crawler may do: 'blocked' (whole site), 'partial' (some paths) or 'allowed'.
+function robotsVerdict(groups, token) {
+  const t = token.toLowerCase();
+  let rules = groups.filter(g => g.agents.includes(t)).flatMap(g => g.rules);
+  const named = groups.some(g => g.agents.includes(t));
+  if (!named) rules = groups.filter(g => g.agents.includes('*')).flatMap(g => g.rules);
+  // Longest matching rule for "/" wins; Allow wins a tie.
+  let best = null;
+  for (const r of rules) {
+    if (!ruleMatches(r.pattern, '/')) continue;
+    if (!best || r.pattern.length > best.pattern.length || (r.pattern.length === best.pattern.length && r.allow)) best = r;
+  }
+  if (best && !best.allow) return { status: 'blocked', named };
+  return { status: rules.some(r => !r.allow) ? 'partial' : 'allowed', named };
+}
+
+// { robots: 'found' | 'none' | 'error', agents: [{ token, company, purpose, status, named }], llms: bool }
+async function checkAiAccess(domain, { allowPrivate = false, base = `https://${domain}` } = {}) {
+  const out = { robots: 'none', agents: [], llms: false };
+  let groups = [];
+  try {
+    const r = await fetchFollow(`${base}/robots.txt`, allowPrivate);
+    if (r.status >= 200 && r.status < 300 && !/^\s*</.test(r.body)) { out.robots = 'found'; groups = parseRobots(r.body); }
+    else if (r.status >= 500) out.robots = 'error';
+  } catch { out.robots = 'error'; }
+  for (const [token, company, purpose] of AI_AGENTS) {
+    // Crawlers treat a robots.txt that fails with a server error as "keep out".
+    const v = out.robots === 'error' ? { status: 'blocked', named: false } : robotsVerdict(groups, token);
+    out.agents.push({ token, company, purpose, ...v });
+  }
+  try {
+    const r = await fetchFollow(`${base}/llms.txt`, allowPrivate);
+    out.llms = r.status >= 200 && r.status < 300 && r.body.trim().length > 0 && !/^\s*</.test(r.body);
+  } catch {}
+  return out;
+}
+
+module.exports = { checkSite, checkAiAccess, parseRobots, robotsVerdict, AI_AGENTS, isPrivate, explainError, explainStatus };

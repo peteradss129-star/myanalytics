@@ -197,9 +197,84 @@ test('AI visibility: AI visitors and AI crawler reads per page', async () => {
   assert.equal(ai.share, 66.7);
   assert.deepEqual(ai.changes, { visitors: null, reads: null });
   assert.deepEqual(ai.assistants, [{ label: 'ChatGPT', visitors: 1 }, { label: 'Perplexity', visitors: 1 }]);
-  assert.deepEqual(ai.crawlers, [{ label: 'GPTBot', visits: 2 }, { label: 'ClaudeBot', visits: 1 }]);
+  assert.deepEqual(ai.crawlers.map(({ label, visits, purpose }) => ({ label, visits, purpose })),
+    [{ label: 'GPTBot', visits: 2, purpose: 'training' }, { label: 'ClaudeBot', visits: 1, purpose: 'training' }]);
+  assert.ok(ai.crawlers.every(c => c.last_seen > Date.now() - 60_000));
+  assert.equal(ai.live, 0);
+  assert.equal(ai.conversions, 0);
+  assert.equal(ai.access, null);
+  assert.equal(ai.server_snippet, false);
   assert.deepEqual(ai.pages, [{ label: '/guide', reads: 1, visitors: 2 }, { label: '/pricing', reads: 2, visitors: 0 }]);
   await req('/api/sites?domain=ai-site.com', { method: 'DELETE', cookie: alice });
+});
+
+test('AI crawlers: server snippet, live answers, journey, stopped-coming alert', async () => {
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'ai-two.com' } })).status, 201);
+  const fromServer = (path, ua) => fetch(base + '/e', { method: 'POST', headers: { 'User-Agent': 'curl/8', 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ n: 'pageview', u: `https://ai-two.com${path}`, d: 'ai-two.com', ua, s: 1 }) }).then(x => x.status);
+  assert.equal(await fromServer('/guide', 'Mozilla/5.0 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)'), 202);
+  assert.equal(await fromServer('/guide', 'Mozilla/5.0 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)'), 202);  // same hit twice
+  assert.equal(await fromServer('/pricing', 'Claude-User/1.0'), 202);
+  assert.equal(await fromServer('/style.css', 'GPTBot/1.2'), 202);                    // files are not page reads
+  assert.equal(await fromServer('/', UA), 202);                                       // people: the script counts them
+  await event('ai-two.com', 'pageview', { path: '/guide', r: 'https://chatgpt.com/' });
+  await event('ai-two.com', 'Signup', { path: '/guide' });
+  const { ai, visitors } = (await req('/api/stats?site=ai-two.com', { cookie: alice })).data;
+  assert.equal(ai.reads, 2);
+  assert.equal(ai.live, 2);
+  assert.equal(ai.visitors, 1);
+  assert.equal(ai.conversions, 1);
+  assert.equal(ai.server_snippet, true);
+  assert.deepEqual(ai.crawlers.map(c => [c.label, c.visits, c.purpose]).sort(), [['ChatGPT-User', 1, 'live'], ['Claude-User', 1, 'live']]);
+  assert.equal(detectBot('Claude-SearchBot/1.0').name, 'Claude Search');
+
+  // A crawler that came 5+ times and then stayed away 14 days: one message, not repeated.
+  const { db, checkAiGone } = require('../server');
+  const old = Date.now() - 20 * 864e5;
+  for (let i = 0; i < 5; i++) db.prepare("INSERT INTO bots(ts, domain, bot, kind, pathname) VALUES (?, 'ai-two.com', 'GPTBot', 'AI', '/')").run(old + i);
+  const sent = [];
+  const orig = mailer.send; mailer.send = async m => { sent.push(m); return 'log'; };
+  try {
+    assert.deepEqual(await checkAiGone('ai-two.com'), ['GPTBot']);
+    assert.deepEqual(await checkAiGone('ai-two.com'), []);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].subject, /GPTBot stopped reading your site/);
+  } finally { mailer.send = orig; }
+  const gone = (await req('/api/stats?site=ai-two.com', { cookie: alice })).data.ai.crawlers.find(c => c.label === 'GPTBot');
+  assert.equal(gone.visits, 0);
+  await req('/api/sites?domain=ai-two.com', { method: 'DELETE', cookie: alice });
+});
+
+test('AI access: reads robots.txt and llms.txt', async () => {
+  const monitor = require('../monitor');
+  const http = require('node:http');
+  let robots = 'User-agent: GPTBot\nDisallow: /\n\nUser-agent: *\nDisallow: /admin\n';
+  const site = http.createServer((q, r) => {
+    if (q.url === '/robots.txt') return robots == null ? (r.writeHead(404), r.end()) : r.end(robots);
+    if (q.url === '/llms.txt') return r.end('# Site\n> About');
+    r.end('<html></html>');
+  });
+  await new Promise(r => site.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${site.address().port}`;
+  try {
+    let a = await monitor.checkAiAccess('x.test', { allowPrivate: true, base: b });
+    const st = t => a.agents.find(x => x.token === t).status;
+    assert.equal(a.robots, 'found'); assert.equal(a.llms, true);
+    assert.equal(st('GPTBot'), 'blocked'); assert.equal(st('ClaudeBot'), 'partial');
+    robots = null; a = await monitor.checkAiAccess('x.test', { allowPrivate: true, base: b });
+    assert.equal(a.robots, 'none'); assert.ok(a.agents.every(x => x.status === 'allowed'));
+    assert.equal((await monitor.checkAiAccess('x.test', { base: b })).robots, 'error');   // private address refused
+
+    const { runAiAccess } = require('../server');
+    assert.equal((await req('/api/sites', { method: 'POST', cookie: alice, body: { domain: 'ai-three.com' } })).status, 201);
+    robots = 'User-agent: *\nDisallow: /\n';
+    await runAiAccess('ai-three.com', { allowPrivate: true, base: b });
+    const { access } = (await req('/api/stats?site=ai-three.com', { cookie: alice })).data.ai;
+    assert.ok(access.checked_at > 0);
+    assert.ok(access.agents.every(x => x.status === 'blocked'));
+    assert.equal((await req('/api/ai-access', { method: 'POST', cookie: await carolCookie(), body: { site: 'ai-three.com' } })).status, 404);
+    await req('/api/sites?domain=ai-three.com', { method: 'DELETE', cookie: alice });
+  } finally { site.close(); }
 });
 
 test('site health: explains what is wrong', async () => {

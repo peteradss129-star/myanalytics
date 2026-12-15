@@ -194,6 +194,20 @@
       </div>
       <p class="muted">Track a goal from your own code: <code>analytics('Signup')</code></p>
       <p class="muted">Clicks on links to other sites and file downloads (PDF, ZIP…) show up in Goals on their own. To track broken links, put the same tag on your "page not found" page with <code>data-404</code> added.</p>
+      <div class="server-snip" id="ai-server">
+        <h3>Count AI crawlers too <span class="muted">(recommended)</span></h3>
+        <p class="muted">ChatGPT, Claude, Perplexity and most crawlers don't run JavaScript, so the tag above can't see them. Add this to your site's server as well. It only reports bots, never people, and doesn't slow your pages down.</p>
+        <div class="tabs" id="server-tabs">
+          <button type="button" data-k="wp" class="on">WordPress</button>
+          <button type="button" data-k="cf">Cloudflare</button>
+          <button type="button" data-k="node">Node.js</button>
+        </div>
+        <div class="snippet-row">
+          <pre id="server-snippet"></pre>
+          <button type="button" class="ghost" id="copy-server">Copy</button>
+        </div>
+        <p class="muted small" id="server-where"></p>
+      </div>
       <div class="setup-actions">
         <span class="muted" id="site-status"></span>
         <button class="danger ghost" id="delete-site" type="button">Remove site</button>

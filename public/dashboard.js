@@ -573,43 +573,239 @@
     }
     return box;
   }
+  // Why an AI bot came, in the order the orbit draws them (inside -> outside).
+  const AI_PURPOSES = [
+    ['live', 'Live answers', 'opened a page to answer someone'],
+    ['search', 'AI search', 'indexing for AI search'],
+    ['training', 'Training', 'collecting text to train AI'],
+  ];
+  const AI_GONE_DAYS = 14;
+  const daysSince = ms => Math.floor((Date.now() - ms) / 864e5);
+  const agoText = ms => {
+    const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+    return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+  };
+
+  // The AI orbit: your site in the middle, every AI crawler a planet on the ring of why it came.
+  // Bigger planet = more reads; a dashed outline = it used to come and stopped. Planets drift
+  // slowly (paused on hover, off for reduced motion); labels always sit on the outer side.
+  let orbitRaf = 0;
+  function renderOrbit(ai) {
+    cancelAnimationFrame(orbitRaf);
+    const wrap = el('div', 'ai-orbit');
+    const W = 480, H = 340, CX = W / 2, CY = H / 2, R = { live: 58, search: 98, training: 138 };
+    const SPEED = { live: 2 * Math.PI / 140, search: -2 * Math.PI / 220, training: 2 * Math.PI / 320 };   // radians per second
+    const total = ai.crawlers.reduce((n, c) => n + c.visits, 0);
+    const small = matchMedia('(max-width: 600px)').matches;
+    const root = svg('svg', { viewBox: small ? `-40 -6 ${W + 80} ${H + 12}` : `0 0 ${W} ${H}`, role: 'img',
+      'aria-label': `${ai.crawlers.length} AI crawlers, ${total} page reads in this period` });
+    for (const [k] of AI_PURPOSES) root.appendChild(svg('circle', { cx: CX, cy: CY, r: R[k], class: 'orbit-ring' }));
+    root.appendChild(svg('circle', { cx: CX, cy: CY, r: 32, class: 'orbit-glow' }));
+    root.appendChild(svg('circle', { cx: CX, cy: CY, r: 22, class: 'orbit-sun' }));
+    const sunText = svg('text', { x: CX, y: CY, class: 'orbit-sun-text', 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+    sunText.textContent = (state.site || '?').replace(/^www\./, '')[0].toUpperCase();
+    root.appendChild(sunText);
+
+    const read = el('p', 'orbit-read', 'Point at a planet to see who it is.');
+    const idle = read.textContent;
+    const max = Math.max(1, ...ai.crawlers.map(c => c.visits));
+    const startDeg = { live: -60, search: 15, training: 95 };
+    // Small screens shrink the drawing, so the labels get a bigger font to stay readable.
+    const fs = small ? 18 : 10.5;
+    const planets = [];
+    for (const [k, name, why] of AI_PURPOSES) {
+      const list = ai.crawlers.filter(c => c.purpose === k).slice(0, 8);
+      list.forEach((c, i) => {
+        const gone = !c.visits;
+        const r = gone ? 6 : 6 + 11 * Math.sqrt(c.visits / max);
+        const g = svg('g', { class: `orbit-planet ${k}${gone ? ' gone' : ''}`, tabindex: '0' });
+        g.appendChild(svg('circle', { r: Math.max(r + 6, 16), class: 'orbit-hit' }));
+        g.appendChild(svg('circle', { r, class: 'orbit-body' }));
+        const t = svg('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'orbit-label', 'font-size': fs });
+        t.textContent = c.label; g.appendChild(t);
+        const say = () => {
+          read.textContent = gone ? `${c.label} (${name}) hasn't come for ${daysSince(c.last_seen)} days.`
+            : `${c.label} · ${fmtNum(c.visits)} read${c.visits === 1 ? '' : 's'} · ${why} · last came ${agoText(c.last_seen)}`;
+        };
+        g.addEventListener('mouseenter', say); g.addEventListener('focus', say);
+        g.addEventListener('mouseleave', () => { read.textContent = idle; }); g.addEventListener('blur', () => { read.textContent = idle; });
+        root.appendChild(g);
+        planets.push({ g, t, r, R: R[k], speed: SPEED[k], a0: (startDeg[k] + (360 / list.length) * i) * Math.PI / 180, hw: c.label.length * fs * 0.29 });
+      });
+    }
+    const place = sec => {
+      for (const p of planets) {
+        const a = p.a0 + p.speed * sec, cos = Math.cos(a), sin = Math.sin(a);
+        p.g.setAttribute('transform', `translate(${(CX + p.R * cos).toFixed(1)} ${(CY + p.R * sin).toFixed(1)})`);
+        // Label just outside the planet, pushed outward from the sun.
+        p.t.setAttribute('x', (cos * (p.r + 6 + p.hw)).toFixed(1));
+        p.t.setAttribute('y', (sin * (p.r + fs)).toFixed(1));
+      }
+    };
+    let sec = 0, last = 0, held = false;
+    place(0);
+    wrap.addEventListener('mouseenter', () => { held = true; }); wrap.addEventListener('mouseleave', () => { held = false; });
+    wrap.addEventListener('focusin', () => { held = true; }); wrap.addEventListener('focusout', () => { held = false; });
+    if (planets.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const tick = now => {
+        if (!wrap.isConnected) return;
+        if (last && !held && !document.hidden) { sec += Math.min(0.1, (now - last) / 1000); place(sec); }
+        last = now; orbitRaf = requestAnimationFrame(tick);
+      };
+      orbitRaf = requestAnimationFrame(tick);
+    }
+    const legend = el('div', 'orbit-legend');
+    for (const [k, name] of AI_PURPOSES) {
+      const n = ai.crawlers.filter(c => c.purpose === k).reduce((s, c) => s + c.visits, 0);
+      const item = el('span', 'orbit-key'); item.append(el('i', 'dot ' + k), el('span', null, name), el('b', null, fmtNum(n)));
+      legend.appendChild(item);
+    }
+    wrap.append(root, legend, read);
+    return wrap;
+  }
+
+  // The AI journey: AI reads your pages -> opens one to answer someone -> a person comes -> does a goal.
+  function renderJourney(ai) {
+    const box = el('div', 'ai-journey');
+    const pagesRead = ai.pages.filter(p => p.reads).length;
+    const steps = [
+      ['AI crawled your pages', ai.reads - ai.live, null, pagesRead ? `${fmtNum(pagesRead)} page${pagesRead === 1 ? '' : 's'}` : ''],
+      ['Opened to answer someone', ai.live, null, 'ChatGPT, Claude, Perplexity…'],
+      ['People came from AI', ai.visitors, ai.changes.visitors, ai.share ? `${ai.share}% of all visitors` : ''],
+      ['Then did a goal', ai.conversions, null, ai.visitors ? `${Math.round((ai.conversions / ai.visitors) * 100)}% of AI visitors` : ''],
+    ];
+    steps.forEach(([label, value, ch, sub], i) => {
+      const s = el('div', 'journey-step');
+      const top = el('div', 'journey-top'); top.append(el('span', 'journey-n', String(i + 1)), el('span', 'journey-label', label));
+      const foot = el('div', 'ai-foot'); if (ch !== null && ch !== undefined) foot.appendChild(changeTag(ch));
+      if (sub) foot.appendChild(el('span', 'muted', sub));
+      s.append(top, el('div', 'journey-value', fmtNum(value)), foot);
+      box.appendChild(s);
+    });
+    return box;
+  }
+
+  // Can AI read the site? From robots.txt, plus whether llms.txt exists.
+  const accessTried = new Set();
+  function renderAccess(ai, d) {
+    const box = el('div', 'ai-access');
+    const head = el('div', 'ai-access-head');
+    head.appendChild(el('h3', null, 'Can AI read your site?'));
+    const a = ai.access;
+    if (a) head.appendChild(el('span', 'muted small', 'Checked ' + agoText(a.checked_at)));
+    if (!SHARE) {
+      const b = el('button', 'ghost small-btn', a ? 'Check again' : 'Check now'); b.type = 'button';
+      b.addEventListener('click', () => checkAccess(d, b));
+      head.appendChild(b);
+    }
+    box.appendChild(head);
+    if (!a) { box.appendChild(el('p', 'muted small', 'Not checked yet.')); return box; }
+
+    const blockedLive = a.agents.filter(x => x.purpose !== 'training' && x.status === 'blocked');
+    if (a.robots === 'error') {
+      box.appendChild(el('p', 'access-alert', 'Your robots.txt answers with a server error, so AI crawlers treat the whole site as off limits. Fix robots.txt so it loads.'));
+    } else if (blockedLive.length) {
+      const names = [...new Set(blockedLive.map(x => x.company))].join(', ');
+      box.appendChild(el('p', 'access-alert', `robots.txt blocks ${names} from opening your pages, so ${blockedLive.length > 1 ? 'they' : 'it'} can't quote or link you in answers.`));
+    }
+    box.appendChild(el('p', 'muted small', a.robots === 'none' ? 'No robots.txt on your site, so every AI crawler may read it.'
+      : 'From your robots.txt. "Training" only decides if your text may train AI models; blocking it doesn\'t stop answers or links.'));
+    const grid = el('div', 'access-grid');
+    const TXT = { allowed: ['✓', 'Allowed'], blocked: ['✕', 'Blocked'], partial: ['~', 'Some pages'] };
+    for (const [k, name] of AI_PURPOSES) {
+      const g = el('div', 'access-group');
+      g.appendChild(el('h4', null, name));
+      for (const x of a.agents.filter(y => y.purpose === k)) {
+        const [icon, word] = TXT[x.status];
+        const row = el('div', 'access-row ' + x.status);
+        row.title = `${x.token}: ${word}${x.named ? ' (named in robots.txt)' : ''}`;
+        const who = el('span', 'access-who'); who.append(el('span', null, x.company), el('code', null, x.token));
+        row.append(who, el('span', 'access-state', `${icon} ${word}`));
+        g.appendChild(row);
+      }
+      grid.appendChild(g);
+    }
+    box.appendChild(grid);
+    const llms = el('p', 'access-llms ' + (a.llms ? 'yes' : 'no'));
+    if (a.llms) llms.textContent = '✓ llms.txt found: AI has a short guide to your site.';
+    else {
+      llms.append('No llms.txt. Optional: a short Markdown file at /llms.txt that tells AI what your site is about and which pages matter. ');
+      const l = el('a', null, 'How to write one'); l.href = 'https://llmstxt.org'; l.target = '_blank'; l.rel = 'noopener';
+      llms.appendChild(l);
+    }
+    box.appendChild(llms);
+    return box;
+  }
+  function checkAccess(d, btn) {
+    const site = state.site;
+    if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+    return api('/api/ai-access', { method: 'POST', body: JSON.stringify({ site }) })
+      .then(r => { if (site === state.site && d.ai) { d.ai.access = r; renderAi(d); } })
+      .catch(() => { if (btn) { btn.disabled = false; btn.textContent = 'Check again'; } });
+  }
+
+  // AI crawlers with when each last came; one that stopped coming is flagged.
+  function crawlerList(rows) {
+    const box = el('div', 'ai-list');
+    box.appendChild(el('h3', null, 'AI crawlers reading your site'));
+    if (!rows.length) { box.appendChild(el('p', 'muted small', 'No AI crawlers seen yet.')); return box; }
+    const max = Math.max(1, ...rows.map(r => r.visits));
+    for (const r of rows.slice(0, 8)) {
+      const gone = !r.visits && daysSince(r.last_seen) >= AI_GONE_DAYS;
+      const row = el('div', 'row static' + (gone ? ' gone' : ''));
+      const fill = el('span', 'fill'); fill.style.width = (r.visits / max) * 100 + '%';
+      const name = el('span', 'name'); name.append(el('i', 'dot ' + r.purpose), el('span', null, r.label));
+      const cols = el('span', 'cols');
+      cols.append(el('span', 'seen', gone ? `⚠ ${daysSince(r.last_seen)} d ago` : agoText(r.last_seen)), el('span', null, fmtNum(r.visits)));
+      row.append(fill, name, cols);
+      const why = AI_PURPOSES.find(p => p[0] === r.purpose);
+      row.title = gone ? `${r.label} stopped coming ${daysSince(r.last_seen)} days ago. Check robots.txt and your firewall.`
+        : `${r.label}: ${fmtNum(r.visits)} reads (${why ? why[2] : ''}), last came ${agoText(r.last_seen)}`;
+      box.appendChild(row);
+    }
+    return box;
+  }
+
   function renderAi(d) {
     const ai = d.ai, body = $('ai-body'); body.textContent = '';
     if (!ai) return;
-    if (!ai.visitors && !ai.reads) {
+    // Most AI crawlers don't run JavaScript: until the server snippet is in, their reads are missing.
+    if (!SHARE && !ai.server_snippet) {
+      const n = el('div', 'ai-nudge');
+      n.appendChild(el('span', null, 'ChatGPT, Claude and most AI crawlers don\'t run JavaScript, so the tracking tag misses most of their visits. Add the 3-line server snippet to count them all.'));
+      const b = el('button', 'ghost small-btn', 'Show snippet'); b.type = 'button';
+      b.addEventListener('click', () => { const t = $('ai-server'); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1600); });
+      n.appendChild(b); body.appendChild(n);
+    }
+    if (!ai.access && !SHARE && !accessTried.has(state.site)) { accessTried.add(state.site); checkAccess(d); }
+
+    if (!ai.visitors && !ai.reads && !ai.crawlers.length) {
       body.appendChild(el('div', 'empty', 'No AI activity in this period yet. When ChatGPT, Perplexity, Gemini or Claude send people here, or their crawlers read your pages, it shows up here.'));
+      body.appendChild(renderAccess(ai, d));
       return;
     }
-    // Headline numbers
-    const tiles = el('div', 'ai-tiles');
-    const tile = (label, value, change, sub) => {
-      const t = el('div', 'ai-tile');
-      t.append(el('div', 'ai-label', label), el('div', 'ai-value', value));
-      const foot = el('div', 'ai-foot'); if (change !== undefined) foot.appendChild(changeTag(change));
-      if (sub) foot.appendChild(el('span', 'muted', sub));
-      t.appendChild(foot); return t;
-    };
-    const unread = ai.pages.filter(p => p.reads && !p.visitors).length;
-    tiles.append(
-      tile('Visitors from AI assistants', fmtNum(ai.visitors), ai.changes.visitors, ai.share ? `${ai.share}% of all visitors` : ''),
-      tile('Page reads by AI crawlers', fmtNum(ai.reads), ai.changes.reads),
-      tile('Pages AI has read', fmtNum(ai.pages.filter(p => p.reads).length), undefined, unread ? `${unread} send no visitors yet` : ''),
-    );
-    body.appendChild(tiles);
 
+    const hero = el('div', 'ai-hero');
+    const right = el('div', 'ai-hero-side');
+    right.appendChild(renderJourney(ai));
     // One line in plain words
-    const topBot = ai.crawlers[0], topAsst = ai.assistants[0];
+    const topBot = ai.crawlers.find(c => c.visits), topAsst = ai.assistants[0];
+    const unread = ai.pages.filter(p => p.reads && !p.visitors).length;
+    const gone = ai.crawlers.filter(c => !c.visits && daysSince(c.last_seen) >= AI_GONE_DAYS);
     const lines = [];
     if (topAsst) lines.push(`${topAsst.label} sends you the most AI visitors (${fmtNum(topAsst.visitors)}).`);
     if (topBot) lines.push(`${topBot.label} reads your pages the most (${fmtNum(topBot.visits)} times).`);
+    if (ai.live) lines.push(`AI opened your pages ${fmtNum(ai.live)} time${ai.live === 1 ? '' : 's'} to answer someone's question.`);
     if (unread) lines.push(`${unread} page${unread === 1 ? ' is' : 's are'} read by AI but no one has come from AI to ${unread === 1 ? 'it' : 'them'} yet.`);
-    if (lines.length) body.appendChild(el('p', 'ai-insight', lines.join(' ')));
+    if (gone.length) lines.push(`${gone.map(g => g.label).join(', ')} stopped coming. Check robots.txt and your firewall.`);
+    if (lines.length) right.appendChild(el('p', 'ai-insight', lines.join(' ')));
+    hero.append(renderOrbit(ai), right);
+    body.appendChild(hero);
+
+    body.appendChild(renderAccess(ai, d));
 
     const cols = el('div', 'ai-cols');
-    cols.append(
-      aiList('Assistants sending visitors', ai.assistants, 'visitors', 'visitors', 'No visitors from AI assistants yet.'),
-      aiList('AI crawlers reading your site', ai.crawlers, 'visits', 'page reads', 'No AI crawlers have run your pages yet.'),
-    );
+    cols.append(aiList('Assistants sending visitors', ai.assistants, 'visitors', 'visitors', 'No visitors from AI assistants yet.'), crawlerList(ai.crawlers));
     body.appendChild(cols);
 
     // Pages: read by AI vs visitors from AI
@@ -884,6 +1080,7 @@
     if (!state.site) return;
     const my = ++seq;
     $('snippet').textContent = `<script defer data-domain="${state.site}" src="${location.origin}/js/s.js"></script>`;
+    renderServerSnippet();
     $('stats').classList.add('loading');
     const p = new URLSearchParams({ site: state.site, from: state.from, to: state.to,
       tzo: String(-new Date().getTimezoneOffset()), filters: JSON.stringify(state.filters) });
@@ -947,6 +1144,54 @@
     if (!site || !confirm(`Remove ${site} and delete all its data? This cannot be undone.`)) return;
     api('/api/sites?domain=' + encodeURIComponent(site), { method: 'DELETE' }).then(() => { state.site = ''; loadSites(); });
   });
+  // Server snippet: reports crawlers that never run the tracker's JavaScript (s: 1 = from the server).
+  const BOT_RE = 'bot|crawl|spider|GPT|Claude|Perplexity|meta-external|Bytespider';
+  const APP = document.title || 'Analytics';
+  const SERVER_SNIPPETS = {
+    wp: [(o, d) => `// ${APP} – count AI crawlers that don't run JavaScript
+add_action('template_redirect', function () {
+  $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
+  if (!preg_match('/${BOT_RE}/i', $ua)) return;
+  wp_remote_post('${o}/e', ['blocking' => false, 'timeout' => 1,
+    'headers' => ['Content-Type' => 'text/plain'],
+    'body' => wp_json_encode(['n' => 'pageview', 's' => 1, 'd' => '${d}', 'ua' => $ua,
+      'u' => (is_ssl() ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI']])]);
+});`, 'Paste at the end of your theme\'s functions.php, or into a code snippets plugin.'],
+    cf: [(o, d) => `// ${APP} – count AI crawlers that don't run JavaScript
+export default {
+  async fetch(request, env, ctx) {
+    const ua = request.headers.get('user-agent') || '';
+    if (/${BOT_RE}/i.test(ua)) {
+      ctx.waitUntil(fetch('${o}/e', { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ n: 'pageview', s: 1, d: '${d}', ua, u: request.url }) }).catch(() => {}));
+    }
+    return fetch(request);
+  },
+};`, 'Cloudflare dashboard → Workers → Create → paste this → add a route for your site (e.g. example.com/*).'],
+    node: [(o, d) => `// ${APP} – count AI crawlers that don't run JavaScript (Express, before your routes)
+app.use((req, res, next) => {
+  const ua = req.get('user-agent') || '';
+  if (req.method === 'GET' && /${BOT_RE}/i.test(ua)) {
+    fetch('${o}/e', { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ n: 'pageview', s: 1, d: '${d}', ua, u: 'https://' + req.get('host') + req.originalUrl }) }).catch(() => {});
+  }
+  next();
+});`, 'Node 18 or newer. Add it near the top of your Express app, before the routes.'],
+  };
+  let serverKind = 'wp';
+  function renderServerSnippet() {
+    const [code, where] = SERVER_SNIPPETS[serverKind];
+    $('server-snippet').textContent = code(location.origin, state.site || 'example.com');
+    $('server-where').textContent = where;
+    document.querySelectorAll('#server-tabs button').forEach(b => b.classList.toggle('on', b.dataset.k === serverKind));
+  }
+  document.querySelectorAll('#server-tabs button').forEach(b => b.addEventListener('click', () => { serverKind = b.dataset.k; renderServerSnippet(); }));
+  $('copy-server').addEventListener('click', () => {
+    navigator.clipboard.writeText($('server-snippet').textContent).then(() => {
+      $('copy-server').textContent = 'Copied'; setTimeout(() => { $('copy-server').textContent = 'Copy'; }, 1500);
+    });
+  });
+
   $('copy').addEventListener('click', () => {
     navigator.clipboard.writeText($('snippet').textContent).then(() => {
       $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);

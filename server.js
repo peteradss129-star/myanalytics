@@ -134,6 +134,19 @@ db.exec(`
     detail TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_incidents_domain ON incidents(domain, started);
+  -- Which AI crawlers robots.txt lets in, and whether llms.txt exists (monitor.checkAiAccess).
+  CREATE TABLE IF NOT EXISTS ai_access (
+    domain TEXT PRIMARY KEY REFERENCES sites(domain) ON DELETE CASCADE,
+    result TEXT NOT NULL,
+    checked_at INTEGER NOT NULL
+  );
+  -- AI crawlers that stopped coming: the last visit we already told the owner about.
+  CREATE TABLE IF NOT EXISTS ai_gone (
+    domain TEXT NOT NULL REFERENCES sites(domain) ON DELETE CASCADE,
+    bot TEXT NOT NULL,
+    last_seen INTEGER NOT NULL,
+    PRIMARY KEY (domain, bot)
+  );
 `);
 
 // Columns added after the first release.
@@ -156,6 +169,11 @@ db.exec(`
   const cols = new Set(db.prepare('PRAGMA table_info(sites)').all().map(c => c.name));
   if (!cols.has('share_token')) db.exec('ALTER TABLE sites ADD COLUMN share_token TEXT');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sites_share ON sites(share_token)');
+}
+{
+  // 'server' = sent by the site's server snippet (crawlers that don't run JavaScript); NULL = tracker script.
+  const cols = new Set(db.prepare('PRAGMA table_info(bots)').all().map(c => c.name));
+  if (!cols.has('via')) db.exec('ALTER TABLE bots ADD COLUMN via TEXT');
 }
 
 // Register domains from the single-user version so their tracking keeps working.
@@ -225,11 +243,11 @@ function parseUA(ua = '') {
 // come before the generic catch-all.
 const BOTS = [
   // AI crawlers and assistants
-  [/GPTBot/i, 'GPTBot', 'AI'], [/ChatGPT-User/i, 'ChatGPT', 'AI'], [/OAI-SearchBot/i, 'OpenAI Search', 'AI'],
-  [/ClaudeBot|Claude-User|Claude-SearchBot|anthropic-ai/i, 'ClaudeBot', 'AI'],
-  [/PerplexityBot|Perplexity-User/i, 'PerplexityBot', 'AI'], [/Bytespider/i, 'Bytespider', 'AI'],
+  [/GPTBot/i, 'GPTBot', 'AI'], [/ChatGPT-User/i, 'ChatGPT-User', 'AI'], [/OAI-SearchBot/i, 'OpenAI Search', 'AI'],
+  [/Claude-User/i, 'Claude-User', 'AI'], [/Claude-SearchBot/i, 'Claude Search', 'AI'], [/ClaudeBot|anthropic-ai/i, 'ClaudeBot', 'AI'],
+  [/Perplexity-User/i, 'Perplexity-User', 'AI'], [/PerplexityBot/i, 'PerplexityBot', 'AI'], [/Bytespider/i, 'Bytespider', 'AI'],
   [/CCBot/i, 'Common Crawl', 'AI'], [/Amazonbot/i, 'Amazonbot', 'AI'],
-  [/meta-externalagent|meta-externalfetcher/i, 'Meta AI', 'AI'], [/cohere-ai/i, 'Cohere', 'AI'],
+  [/meta-externalfetcher/i, 'Meta AI live', 'AI'], [/meta-externalagent/i, 'Meta AI', 'AI'], [/cohere-ai/i, 'Cohere', 'AI'],
   [/MistralAI-User/i, 'Mistral', 'AI'], [/YouBot/i, 'YouBot', 'AI'], [/Diffbot/i, 'Diffbot', 'AI'],
   // Search engines
   [/Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Mediapartners-Google|GoogleOther/i, 'Googlebot', 'Search'],
@@ -258,6 +276,14 @@ const BOTS = [
   // Anything else that calls itself a bot. "Cubot" is a phone brand, not a bot.
   [/(?<!cu)bot\b|bot\/|crawl|spider|scrape|preview/i, 'Other bot', 'Other'],
 ];
+// Why an AI bot came. 'live': someone asked the assistant just now and it opened the page to answer;
+// 'search': building the assistant's search index; anything else: collecting text for training.
+const AI_PURPOSE = {
+  'ChatGPT-User': 'live', ChatGPT: 'live', 'Claude-User': 'live', 'Perplexity-User': 'live', 'Meta AI live': 'live', Mistral: 'live',
+  'OpenAI Search': 'search', 'Claude Search': 'search', PerplexityBot: 'search', YouBot: 'search',
+};
+const aiPurpose = bot => AI_PURPOSE[bot] || 'training';
+
 function detectBot(ua, automated) {
   if (!ua) return { name: 'Unknown bot', kind: 'Other' };
   for (const [re, name, kind] of BOTS) if (re.test(ua)) return { name, kind };
@@ -666,7 +692,10 @@ if (!db.prepare("SELECT 1 FROM meta WHERE key = 'visit_attribution'").get()) {
     INSERT INTO meta(key, value) VALUES ('visit_attribution', '1');`);
 }
 
-const insertBot = db.prepare('INSERT INTO bots(ts, domain, bot, kind, pathname) VALUES (?, ?, ?, ?, ?)');
+const insertBot = db.prepare('INSERT INTO bots(ts, domain, bot, kind, pathname, via) VALUES (?, ?, ?, ?, ?, ?)');
+// The same crawler hit reported by both the server snippet and the script counts once.
+const recentBot = db.prepare('SELECT 1 FROM bots WHERE domain = ? AND bot = ? AND pathname = ? AND ts >= ? LIMIT 1');
+const ASSET_RE = /\.(css|js|mjs|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|eot|mp4|webm|mp3|pdf|zip|xml|txt|json)$/i;
 const insertEvent = db.prepare(`INSERT INTO events
   (ts, domain, name, pathname, visitor_id, session_id, source, country, browser, os, device,
    utm_medium, utm_campaign, channel, region, city, props)
@@ -692,8 +721,11 @@ function cleanProps(p) {
 async function handleEvent(req, res) {
   let body;
   try { body = JSON.parse(await readBody(req)); } catch { return send(res, 400, 'bad request'); }
-  const ua = String(req.headers['user-agent'] || '');
+  // s: 1 = sent by the site's own server for a crawler (see the server snippet); ua is the crawler's.
+  const fromServer = body.s === 1;
+  const ua = fromServer ? String(body.ua || '').slice(0, 1000) : String(req.headers['user-agent'] || '');
   const bot = detectBot(ua, body.w === 1);
+  if (fromServer && !bot) return send(res, 202, 'ok');   // people are counted by the script, not twice
 
   const domain = String(body.d || '').toLowerCase().replace(/^www\./, '').slice(0, 253);
   if (!/^[a-z0-9.-]+(:\d+)?$/.test(domain)) return send(res, 400, 'bad domain');
@@ -705,7 +737,10 @@ async function handleEvent(req, res) {
   const pathname = (url.pathname || '/').slice(0, 2000);
   if (bot) {
     // Counted on their own, never as visitors. A bot's page loads are its visits.
-    if (name === 'pageview') insertBot.run(Date.now(), domain, bot.name, bot.kind, pathname);
+    const now = Date.now();
+    if (name === 'pageview' && !(fromServer && ASSET_RE.test(pathname)) && !recentBot.get(domain, bot.name, pathname, now - 30_000)) {
+      insertBot.run(now, domain, bot.name, bot.kind, pathname, fromServer ? 'server' : null);
+    }
     return send(res, 202, 'ok');
   }
   const referrer = body.r ? String(body.r).slice(0, 2000) : '';
@@ -725,6 +760,54 @@ async function handleEvent(req, res) {
   insertEvent.run(now, domain, name, pathname, visitorId, visit.id, visit.source, loc.country,
     browser, os, device, visit.medium, visit.campaign, visit.channel, loc.region, loc.city, cleanProps(body.p));
   send(res, 202, 'ok');
+}
+
+// ---------- AI crawlers ----------
+// AI crawlers seen in the range, plus ones seen in the last 90 days that stopped coming
+// (visits 0), each with when it last came and why it comes (purpose).
+function aiCrawlers(domain, start, end) {
+  const rows = db.prepare(`SELECT bot AS label, SUM(ts >= ? AND ts <= ?) AS visits, MAX(ts) AS last_seen FROM bots
+    WHERE domain = ? AND kind = 'AI' AND ts >= ? GROUP BY bot`).all(start, end, domain, Math.min(start, Date.now() - 90 * DAY));
+  return rows.filter(r => r.visits > 0 || r.last_seen < start)
+    .map(r => ({ label: r.label, visits: r.visits, purpose: aiPurpose(r.label), last_seen: r.last_seen }))
+    .sort((a, b) => b.visits - a.visits || b.last_seen - a.last_seen || a.label.localeCompare(b.label));
+}
+
+function aiAccessInfo(domain) {
+  const r = db.prepare('SELECT result, checked_at FROM ai_access WHERE domain = ?').get(domain);
+  return r ? { ...JSON.parse(r.result), checked_at: r.checked_at } : null;
+}
+const accessRuns = new Map();
+function runAiAccess(domain, opts = {}) {
+  if (accessRuns.has(domain)) return accessRuns.get(domain);
+  const p = monitor.checkAiAccess(domain, opts).then(result => {
+    db.prepare(`INSERT INTO ai_access(domain, result, checked_at) VALUES (?, ?, ?)
+      ON CONFLICT(domain) DO UPDATE SET result = excluded.result, checked_at = excluded.checked_at`)
+      .run(domain, JSON.stringify(result), Date.now());
+    return aiAccessInfo(domain);
+  }).finally(() => accessRuns.delete(domain));
+  accessRuns.set(domain, p);
+  return p;
+}
+
+// An AI crawler that came regularly and has now stayed away 14 days: usually a robots.txt or
+// firewall change. One message per site per check, and once per crawler until it comes back.
+const GONE_AFTER = 14 * 864e5;
+async function checkAiGone(domain, now = Date.now()) {
+  const gone = db.prepare(`SELECT bot, MAX(ts) AS last_seen, COUNT(*) AS n FROM bots WHERE domain = ? AND kind = 'AI' AND ts >= ?
+    GROUP BY bot HAVING n >= 5 AND last_seen < ?`).all(domain, now - 90 * DAY, now - GONE_AFTER)
+    .filter(r => { const g = db.prepare('SELECT last_seen FROM ai_gone WHERE domain = ? AND bot = ?').get(domain, r.bot); return !g || g.last_seen < r.last_seen; });
+  if (!gone.length) return [];
+  for (const g of gone) {
+    db.prepare(`INSERT INTO ai_gone(domain, bot, last_seen) VALUES (?, ?, ?)
+      ON CONFLICT(domain, bot) DO UPDATE SET last_seen = excluded.last_seen`).run(domain, g.bot, g.last_seen);
+  }
+  const names = gone.map(g => g.bot).join(', ');
+  const lines = [`🤖 ${domain}: ${names} stopped reading your site`,
+    ...gone.map(g => `${g.bot} last came ${Math.floor((now - g.last_seen) / DAY)} days ago.`),
+    'This usually means robots.txt or a firewall (for example Cloudflare "Block AI bots") now keeps it out. If you want AI assistants to recommend you, let it back in.'];
+  await notifyOwner(domain, `🤖 ${domain}: ${names} stopped reading your site`, lines, `${BASE_URL}/?site=${encodeURIComponent(domain)}#ai`);
+  return gone.map(g => g.bot);
 }
 
 // ---------- Stats ----------
@@ -962,10 +1045,16 @@ function stats(domain, q) {
     share: now.visitors ? Math.round((aiNow.visitors / now.visitors) * 1000) / 10 : 0,   // % of all visitors
     assistants: botQ(`SELECT source AS label, COUNT(DISTINCT visitor_id) AS visitors FROM events
       WHERE domain = ? AND ts >= ? AND ts <= ? AND channel = 'AI Assistants' GROUP BY source ORDER BY visitors DESC, label`),
-    crawlers: botQ(`SELECT bot AS label, COUNT(*) AS visits FROM bots WHERE domain = ? AND ts >= ? AND ts <= ? AND kind = 'AI'
-      GROUP BY bot ORDER BY visits DESC, label`),
+    crawlers: aiCrawlers(domain, start, end),
     pages: [...aiPages.values()].sort((a, b) => (b.reads + b.visitors) - (a.reads + a.visitors) || a.label.localeCompare(b.label)).slice(0, 50),
+    // The AI journey: read by AI -> opened to answer someone -> visitor -> did a goal.
+    live: 0,
+    conversions: db.prepare(`SELECT COUNT(DISTINCT visitor_id) AS n FROM events
+      WHERE domain = ? AND ts >= ? AND ts <= ? AND channel = 'AI Assistants' AND name != 'pageview'`).get(domain, start, end).n,
+    access: aiAccessInfo(domain),
+    server_snippet: !!db.prepare("SELECT 1 FROM bots WHERE domain = ? AND via = 'server' AND ts >= ? LIMIT 1").get(domain, Date.now() - 30 * DAY),
   };
+  ai.live = ai.crawlers.filter(c => c.purpose === 'live').reduce((n, c) => n + c.visits, 0);
 
   let funnelOut = null;
   if (funnel) {
@@ -1183,10 +1272,19 @@ function healthInfo(domain) {
   };
 }
 
+const ACCESS_EVERY_MS = 6 * 60 * 60_000;
+let lastGoneCheck = 0;
 async function checkAllSites() {
   const domains = db.prepare('SELECT domain FROM sites WHERE user_id IS NOT NULL').all().map(r => r.domain);
+  const now = Date.now(), gone = now - lastGoneCheck >= 60 * 60_000;
+  if (gone) lastGoneCheck = now;
   for (let i = 0; i < domains.length; i += 4) {   // four at a time
-    await Promise.all(domains.slice(i, i + 4).map(d => runHealth(d).catch(e => console.error('[health]', d, e.message))));
+    await Promise.all(domains.slice(i, i + 4).map(async d => {
+      await runHealth(d).catch(e => console.error('[health]', d, e.message));
+      const a = db.prepare('SELECT checked_at FROM ai_access WHERE domain = ?').get(d);
+      if (!a || now - a.checked_at >= ACCESS_EVERY_MS) await runAiAccess(d).catch(e => console.error('[ai access]', d, e.message));
+      if (gone) await checkAiGone(d, now).catch(e => console.error('[ai gone]', d, e.message));
+    }));
   }
 }
 
@@ -1401,6 +1499,14 @@ const server = http.createServer(async (req, res) => {
           return json(res, 200, await runHealth(domain));
         }
       }
+      // Can AI read the site (robots.txt / llms.txt)? POST checks again, at most every 30 s.
+      if (p === '/api/ai-access' && req.method === 'POST') {
+        const domain = String(((await readJson(req)) || {}).site || '').toLowerCase();
+        if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+        const last = aiAccessInfo(domain);
+        if (last && Date.now() - last.checked_at < 30_000) return json(res, 200, last);
+        return json(res, 200, await runAiAccess(domain));
+      }
       if (p === '/api/live' && req.method === 'GET') {
         const domain = String(url.searchParams.get('site') || '').toLowerCase();
         if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
@@ -1433,4 +1539,4 @@ if (require.main === module) {
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };
+module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => attempts.clear() };

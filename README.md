@@ -103,7 +103,13 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 - **TV mode**: LIVE card par button, ya URL me `?tv=1`. Full screen live view, office TV ke liye.
 - **Share link**: `/share/<secret>` par bina login read-only dashboard. "New link" purana link band kar deta hai, "Turn off" sab band.
 - **Traffic alerts**: X ya zyada log ek saath online hon to email aur/ya Telegram. Har site ke liye ek ghante me zyada se zyada ek alert.
-- **AI visibility**: kaun se AI assistant (ChatGPT, Perplexity, Claude, Gemini, Copilot) visitors bhej rahe hain, kaun se AI crawler (GPTBot, ClaudeBot…) kaun se page padh rahe hain, aur kaun se page AI padhta hai par wahan se abhi koi nahi aata.
+- **AI visibility**:
+  - **AI Orbit**: beech me aapki site, aur har AI crawler ek grah ki tarah ghoomta hai. Andar wala ring "Live answers" hai (kisi ke sawal ka jawab dene ke liye AI ne page abhi khola: ChatGPT-User, Claude-User, Perplexity-User). Beech wala "AI search" hai, aur bahar wala "Training". Grah jitna bada, utni zyada reads.
+  - **AI Journey**: AI ne padha → jawab ke liye page khola → log aaye → goal pura kiya.
+  - **Can AI read your site?**: robots.txt padh kar batata hai ki kaun sa AI crawler allowed hai aur kaun blocked, aur llms.txt hai ya nahi. Ye har 6 ghante me check hota hai, ya "Check again" dabane par.
+  - Har crawler kab aakhri baar aaya, ye dikhta hai. Jo crawler pehle 5+ baar aaya ho aur 14 din se na aaye, uski khabar owner ko email/Telegram par jaati hai (zyadatar robots.txt ya firewall badalne ki wajah se hota hai).
+  - Kaun se AI assistant visitors bhejte hain, aur kaun se page AI padhta hai par wahan se koi nahi aata, ye bhi dikhta hai.
+- **Server snippet (AI crawlers ke liye)**: ChatGPT, Claude jaise crawlers JavaScript nahi chalate, isliye script unhe nahi dekh pata. Setup card me WordPress, Cloudflare Worker aur Node.js ke liye chhota snippet hai. Ye sirf bots ki request `/e` par bhejta hai (`s: 1` aur crawler ka `ua`). Insaan ignore hote hain, aur CSS/JS/image files nahi gini jaatin. Script aur snippet dono ne ek hi hit bheja to wo ek hi baar gina jaata hai.
 - **Site health**: har 5 minute har site khol kar dekhta hai. Down hone par wajah bhi batata hai: domain/DNS nahi mila, server band (refused/timeout), SSL expire ya galat (browser ki "not private" laal screen), 5xx/404, Cloudflare 52x, redirect loop. Warnings: SSL 14 din me expire, site slow (>5 s), tracking code gayab. Do baar lagatar fail hone par down maana jata hai (SSL error turant). Owner ko email aur Telegram par down, wapas up, aur SSL expire hone wala hai, sab ki khabar jaati hai. Private/local IPs check nahi kiye jaate.
 - Bots visitors me nahi gine jaate. Unhe alag table me rakha jata hai aur dashboard par "bots" pill aur Bots panel me naam aur type (Search, AI, Social, SEO, Monitoring, Automation) ke saath dikhaya jata hai. Sirf wahi bots dikhte hain jo page ka JavaScript chalate hain. IP ya visitor ID save nahi hoti.
 
