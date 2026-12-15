@@ -1716,12 +1716,31 @@ const planCards = PLAN_LIST.map(p => {
   const hot = p.key === 'growth';
   return `<div class="plan-card${hot ? ' hot' : ''}">${hot ? '<span class="plan-badge">Most popular</span>' : ''}
       <h3>${p.name}</h3>
-      <p class="plan-pv"><b>${p.pageviews.toLocaleString('en-US')}</b> pageviews a month</p>
+      <p class="plan-pv"><b>${p.pageviews.toLocaleString('en-US')}</b> pageviews / month</p>
       <p class="plan-price">${price}<small data-per="m">/month</small><small data-per="y">/year</small></p>
       <p class="plan-eq"><span data-per="m">Billed monthly. Cancel anytime.</span><span data-per="y">${monthly} a month, billed yearly</span></p>
+      <ul class="plan-ticks">
+        <li>Unlimited websites</li>
+        <li>Every feature below, nothing locked</li>
+        <li>Email support</li>
+        <li>{{TRIAL_DAYS}}-day free trial, no card</li>
+      </ul>
       <a class="btn ${hot ? 'btn-primary' : 'btn-ghost'}" href="/signup">Start free trial</a>
     </div>`;
-}).join('\n    ');
+}).join('\n    ') + `
+    <div class="plan-card plan-big">
+      <h3>Enterprise</h3>
+      <p class="plan-pv"><b>1M+</b> pageviews / month</p>
+      <p class="plan-price">Custom</p>
+      <p class="plan-eq">A price made for your traffic.</p>
+      <ul class="plan-ticks">
+        <li>Unlimited websites</li>
+        <li>Every feature below, nothing locked</li>
+        <li>Priority support</li>
+        <li>Yearly billing by invoice</li>
+      </ul>
+      <a class="btn btn-ghost" href="${LINKS.support ? `mailto:${escapeHtml(LINKS.support)}?subject=${encodeURIComponent('Enterprise plan')}` : '/contact'}">Contact us</a>
+    </div>`;
 const landingHtml = page('landing.html').replace('{{FOOTER}}', footerHtml).replace('{{PLAN_CARDS}}', planCards)
   .replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS))
   .replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', String(new Date().getFullYear()));

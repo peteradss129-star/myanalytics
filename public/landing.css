@@ -215,12 +215,12 @@ main { position: relative; z-index: 1; }
 .seg button { border: 0; background: transparent; padding: 8px 16px; font-weight: 650; color: var(--muted); border-radius: 999px; }
 .seg button[aria-pressed=true] { background: var(--card); color: var(--text); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
 .save { font-size: 11.5px; font-weight: 700; color: var(--good); margin-left: 4px; }
-.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; max-width: 1040px; margin: 0 auto; align-items: stretch; }
+.plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; max-width: 1240px; margin: 0 auto; align-items: stretch; }
 .plan-card { position: relative; display: flex; flex-direction: column; padding: 30px 28px 26px; border-radius: 26px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .plan-card.hot { border: 2px solid var(--accent); background: linear-gradient(180deg, var(--wash), var(--card) 45%); }
 .plan-badge { position: absolute; top: -13px; left: 50%; transform: translateX(-50%); background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 750; padding: 4px 12px; border-radius: 999px; white-space: nowrap; }
 .plan-card h3 { font-size: 21px; }
-.plan-pv { margin: 8px 0 0; color: var(--muted); }
+.plan-pv { margin: 8px 0 0; color: var(--muted); white-space: nowrap; }
 .plan-pv b { color: var(--text); font-size: 17px; }
 .plan-price { margin: 22px 0 4px; display: flex; align-items: baseline; gap: 4px; }
 .plan-price span { font-size: 46px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -229,10 +229,25 @@ main { position: relative; z-index: 1; }
 .plan-card .btn { margin-top: auto; }
 .pricing[data-cur=inr] .plan-card [data-cur=usd], .pricing[data-cur=usd] .plan-card [data-cur=inr],
 .pricing[data-per=m] .plan-card [data-per=y], .pricing[data-per=y] .plan-card [data-per=m] { display: none; }
-.plan-all { grid-template-columns: repeat(4, auto); justify-content: center; gap: 10px 28px; margin: 34px auto 0; color: var(--muted); }
-@media (max-width: 860px) {
+.plan-ticks { list-style: none; margin: 0 0 26px; padding: 18px 0 0; border-top: 1px dashed var(--line); display: grid; gap: 10px; font-size: 14.5px; }
+.plan-ticks li { position: relative; padding-left: 26px; }
+.plan-ticks li::before { content: ""; position: absolute; left: 0; top: 2px; width: 17px; height: 17px; border-radius: 50%; background: var(--wash); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.plan-ticks li::after { content: ""; position: absolute; left: 6px; top: 6px; width: 5px; height: 8px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.plan-big { background: repeating-linear-gradient(135deg, transparent 0 14px, var(--wash) 14px 15px), var(--card); border-style: dashed; }
+.plan-big .plan-price { font-size: 40px; font-weight: 800; letter-spacing: -.03em; }
+.plan-every { max-width: 1240px; margin: 46px auto 0; padding: 34px 36px; border-radius: 26px; border: 1px solid var(--line); background: var(--card); }
+.plan-every > h3 { font-size: 21px; margin: 0 0 22px; text-align: center; }
+.every-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 26px; }
+.every-grid h4 { margin: 0 0 12px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.every-grid .ticks { gap: 9px; font-size: 14px; }
+@media (max-width: 1180px) {
+  .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 840px; }
+  .every-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
   .plans { grid-template-columns: 1fr; max-width: 420px; }
-  .plan-all { grid-template-columns: 1fr 1fr; }
+  .every-grid { grid-template-columns: 1fr; }
+  .plan-every { padding: 26px 22px; }
 }
 
 /* Policy pages */

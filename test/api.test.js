@@ -895,6 +895,7 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
 test('pricing and policy pages', async () => {
   const home = (await req('/home')).data;
   assert.match(home, /Growth/); assert.match(home, /₹799/); assert.match(home, /\$15/); assert.match(home, /href="\/refund"/);
+  assert.match(home, /Enterprise/); assert.match(home, />Contact us</); assert.match(home, /Every plan includes/); assert.doesNotMatch(home, /\{\{/);
   for (const [p, title] of [['/privacy', 'Privacy Policy'], ['/terms', 'Terms of Service'], ['/refund', 'Cancellation &amp; Refund Policy'],
     ['/delivery', 'Delivery Policy'], ['/contact', 'Contact us']]) {
     const r = await req(p);
