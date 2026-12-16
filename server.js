@@ -597,7 +597,7 @@ function resetEmail(to, link) {
       `If you didn't ask for this, ignore this email. Your password stays the same.`,
     html: `<div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#1D1B18;max-width:480px">
 <p>Someone (hopefully you) asked to reset the password of your <b>${h(app)}</b> account.</p>
-<p><a href="${h(link)}" style="display:inline-block;background:#D9502F;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:999px">Choose a new password</a></p>
+<p><a href="${h(link)}" style="display:inline-block;background:#CF2F22;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:999px">Choose a new password</a></p>
 <p style="color:#6E6A63;font-size:13px">The link works once and expires in 1 hour. If the button doesn't work, copy this into your browser:<br>${h(link)}</p>
 <p style="color:#6E6A63;font-size:13px">If you didn't ask for this, ignore this email. Your password stays the same.</p>
 </div>`,
@@ -1638,7 +1638,7 @@ async function checkAlerts(now = Date.now()) {
           <p style="font-size:20px;margin:0 0 8px"><b>🔥 ${online} people</b> are on ${esc(a.domain)} right now.</p>
           ${top ? `<p style="margin:0 0 8px">Most of them are on <b>${esc(top.pathname)}</b> (${top.n}).</p>` : ''}
           <p style="margin:0 0 16px;color:#6E6A63">Your alert is set at ${a.threshold} visitors. You get at most one alert per hour for this site.</p>
-          <a href="${esc(link)}" style="display:inline-block;background:#D9502F;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600">Watch it live</a></div>` })
+          <a href="${esc(link)}" style="display:inline-block;background:#CF2F22;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600">Watch it live</a></div>` })
         .catch(e => console.error('[alerts] email:', e.message));
     }
     if (a.telegram && a.telegram_chat) telegram.send(a.telegram_chat, text).catch(e => console.error('[alerts] telegram:', e.message));
@@ -1675,7 +1675,7 @@ async function notifyUser(u, subject, lines, button, label = 'Open dashboard') {
   const text = lines.join('\n');
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1D1B18">` +
     lines.map((l, i) => `<p style="margin:0 0 8px${i ? '' : ';font-size:18px'}">${i ? escapeHtml(l) : '<b>' + escapeHtml(l) + '</b>'}</p>`).join('') +
-    (button ? `<a href="${escapeHtml(button)}" style="display:inline-block;margin-top:8px;background:#D9502F;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600">${escapeHtml(label)}</a>` : '') + '</div>';
+    (button ? `<a href="${escapeHtml(button)}" style="display:inline-block;margin-top:8px;background:#CF2F22;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600">${escapeHtml(label)}</a>` : '') + '</div>';
   await Promise.allSettled([
     mailer.send({ to: u.email, fromName: APP_NAME, subject, text: button ? `${text}\n${button}` : text, html }),
     u.telegram_chat ? telegram.send(u.telegram_chat, button ? `${text}\n${button}` : text) : null,
@@ -1961,6 +1961,7 @@ const ASSETS = {
   '/admin.js': [pub('admin.js'), 'application/javascript; charset=utf-8'],
   '/app.css': [pub('app.css'), 'text/css; charset=utf-8'],
   '/logo.svg': [pub('logo.svg'), 'image/svg+xml'],
+  '/logo-dark.svg': [pub('logo-dark.svg'), 'image/svg+xml'],
   '/world.json': [pub('world.json'), 'application/json'],
   '/landing.css': [pub('landing.css'), 'text/css; charset=utf-8'],
   '/qr.js': [pub('qr.js'), 'application/javascript; charset=utf-8'],

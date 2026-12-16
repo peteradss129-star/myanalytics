@@ -1,9 +1,10 @@
-/* Warm, editorial look: cream paper in light mode, deep ink in dark mode, one coral accent. */
+/* Warm, editorial look: cream paper in light mode, deep ink in dark mode, one accent: the red of the Vasera logo (#DF3A2A),
+   stepped darker in light mode and lighter in dark mode so text in it keeps 4.5:1 contrast. */
 :root {
   --bg: #F7F3EC; --card: #FFFFFF; --raise: #FBF8F3; --text: #1D1B18; --muted: #6E6A63; --line: #E8E2D8;
-  --accent: #D9502F; --accent-ink: #FFFFFF; --wash: rgba(217, 80, 47, .10); --wash-strong: rgba(217, 80, 47, .16);
-  --prev: #8F8A82; --good: #1F7A4D; --bad: #C2362B; --glow: rgba(255, 181, 71, .35);
-  --ai-live: #D9502F; --ai-search: #2F6BC4; --ai-train: #1F8A70;
+  --accent: #CF2F22; --accent-ink: #FFFFFF; --wash: rgba(207, 47, 34, .09); --wash-strong: rgba(207, 47, 34, .15);
+  --prev: #8F8A82; --good: #1F7A4D; --bad: #A8223A; --glow: rgba(223, 58, 42, .16);
+  --ai-live: #CF2F22; --ai-search: #2F6BC4; --ai-train: #1F8A70;
   --warn: #B07A00;
   --shadow: 0 1px 2px rgba(40, 30, 20, .05), 0 8px 24px rgba(40, 30, 20, .06);
   --radius: 18px;
@@ -12,23 +13,31 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme=light]) {
     --bg: #0E0F13; --card: #16171D; --raise: #1C1D24; --text: #EDECEA; --muted: #9C9AA3; --line: #272832;
-    --accent: #F56A48; --accent-ink: #1A0E0A; --wash: rgba(245, 106, 72, .12); --wash-strong: rgba(245, 106, 72, .2);
-    --prev: #77757E; --good: #4CC38A; --bad: #FF7B6E; --glow: rgba(245, 106, 72, .18);
-    --ai-live: #F56A48; --ai-search: #5B9BEA; --ai-train: #2FAE80;
+    --accent: #FF5A47; --accent-ink: #1A0E0A; --wash: rgba(255, 90, 71, .12); --wash-strong: rgba(255, 90, 71, .2);
+    --prev: #77757E; --good: #4CC38A; --bad: #FF7A8A; --glow: rgba(255, 90, 71, .16);
+    --ai-live: #FF5A47; --ai-search: #5B9BEA; --ai-train: #2FAE80;
     --warn: #E0A100;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .25);
   }
 }
 :root[data-theme=dark] {
   --bg: #0E0F13; --card: #16171D; --raise: #1C1D24; --text: #EDECEA; --muted: #9C9AA3; --line: #272832;
-  --accent: #F56A48; --accent-ink: #1A0E0A; --wash: rgba(245, 106, 72, .12); --wash-strong: rgba(245, 106, 72, .2);
-  --prev: #77757E; --good: #4CC38A; --bad: #FF7B6E; --glow: rgba(245, 106, 72, .18);
-    --ai-live: #F56A48; --ai-search: #5B9BEA; --ai-train: #2FAE80;
+  --accent: #FF5A47; --accent-ink: #1A0E0A; --wash: rgba(255, 90, 71, .12); --wash-strong: rgba(255, 90, 71, .2);
+  --prev: #77757E; --good: #4CC38A; --bad: #FF7A8A; --glow: rgba(255, 90, 71, .16);
+    --ai-live: #FF5A47; --ai-search: #5B9BEA; --ai-train: #2FAE80;
     --warn: #E0A100;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .25);
 }
 * { box-sizing: border-box; }
 html { color-scheme: light dark; }
+/* Pairs of images, one per theme (the logo is black-and-red in light mode, white-and-red in dark mode). */
+.only-dark { display: none !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) .only-light { display: none !important; }
+  :root:not([data-theme=light]) .only-dark { display: revert !important; }
+}
+:root[data-theme=dark] .only-light { display: none !important; }
+:root[data-theme=dark] .only-dark { display: revert !important; }
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
 body { margin: 0; font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
@@ -64,14 +73,14 @@ input[type=email], input[type=password], input[type=text], input[type=date] { wi
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 750; font-size: 18px; letter-spacing: -.02em; }
 .account { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .trial { display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: 999px; text-decoration: none; color: var(--text);
-  background: linear-gradient(90deg, rgba(255, 181, 71, .22), var(--wash-strong)); border: 1px solid var(--wash-strong); font-size: 13.5px; }
+  background: linear-gradient(90deg, var(--wash), var(--wash-strong)); border: 1px solid var(--wash-strong); font-size: 13.5px; }
 .trial .sep { width: 1px; height: 14px; background: var(--muted); opacity: .5; }
 .trial b { color: var(--accent); font-weight: 650; }
 .trial:hover b { text-decoration: underline; }
-.trial.ended { background: rgba(194, 54, 43, .12); border-color: rgba(194, 54, 43, .35); }
+.trial.ended { background: rgba(168, 34, 58, .12); border-color: rgba(168, 34, 58, .35); }
 .account-btn { display: inline-flex; align-items: center; gap: 10px; padding: 4px 4px 4px 14px; font-weight: 600; }
 .avatar { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: 12px; font-weight: 750; letter-spacing: .02em;
-  color: #fff; background: linear-gradient(135deg, #FFB547, #F0503A); }
+  color: #fff; background: linear-gradient(135deg, #FF6A55, #B8231A); }
 .account-menu { width: 260px; }
 .menu-head { display: grid; gap: 2px; padding: 8px 10px 6px; }
 .menu-head b { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
@@ -92,7 +101,7 @@ a.opt { color: var(--text); text-decoration: none; box-sizing: border-box; }
 .plan-name { font-size: 18px; font-weight: 750; }
 .meter { width: 180px; height: 8px; border-radius: 999px; background: var(--wash); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
-.danger-zone { border-color: rgba(194, 54, 43, .35); }
+.danger-zone { border-color: rgba(168, 34, 58, .35); }
 button.danger:not(.ghost) { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 600; }
 
 .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -789,7 +798,7 @@ button.admin-tile:hover { border-color: var(--muted); transform: none; }
 .st-good { background: rgba(31, 122, 77, .12); color: var(--good); }
 .st-trial { background: var(--wash); color: var(--accent); }
 .st-warn { background: rgba(176, 122, 0, .14); color: var(--warn); }
-.st-bad { background: rgba(194, 54, 43, .12); color: var(--bad); }
+.st-bad { background: rgba(168, 34, 58, .12); color: var(--bad); }
 .meter { display: block; height: 6px; border-radius: 999px; background: var(--line); margin: 5px 0 2px; overflow: hidden; max-width: 160px; }
 .meter i { display: block; height: 100%; border-radius: 999px; background: var(--good); }
 .meter.warn i { background: var(--warn); }
