@@ -752,8 +752,8 @@ const PLANS = {
   business: { name: 'Business', pageviews: 1_000_000, sites: 10, inr: [2499, 24990], usd: [49, 490] },
 };
 const PLAN_LIST = Object.entries(PLANS).map(([key, p]) => ({ key, ...p }));
-const TRIAL_PAGEVIEWS = Math.max(1000, Number(process.env.TRIAL_PAGEVIEWS || 100_000));
-const TRIAL_SITES = Math.max(1, Math.floor(Number(process.env.TRIAL_SITES || 3)));
+const TRIAL_PAGEVIEWS = Math.max(100, Math.floor(Number(process.env.TRIAL_PAGEVIEWS || 1000)));
+const TRIAL_SITES = Math.max(1, Math.floor(Number(process.env.TRIAL_SITES || 1)));
 const sitesText = n => n === 1 ? '1 website' : `Up to ${n} websites`;
 // Pageviews are counted per plan month: from the day the plan started, to the same day next month
 // (bought on the 10th: 10 Dec to 10 Jan, 10 Jan to 10 Feb...). A trial is counted as a whole.

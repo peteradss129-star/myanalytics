@@ -11,6 +11,7 @@ process.env.SITES = 'legacy.com';
 process.env.ADMIN_EMAIL = 'owner@example.com';
 process.env.BASE_URL = 'https://stats.example.com';
 process.env.TRIAL_SITES = '1000';   // most tests add many sites on a trial account
+process.env.TRIAL_PAGEVIEWS = '1000000';   // ...and send many pageviews
 
 const mailer = require('../mailer');
 const { detectBot, runHealth, checkAlerts, onTelegramMessage, resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
@@ -831,7 +832,7 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
   const erin = await signup('erin@example.com');
   const erinId = db.prepare("SELECT id FROM users WHERE email = 'erin@example.com'").get().id;
   let me = (await req('/api/me', { cookie: erin })).data;
-  assert.equal(me.plan, 'trial'); assert.equal(me.active, true); assert.equal(me.usage.limit, 100_000);
+  assert.equal(me.plan, 'trial'); assert.equal(me.active, true); assert.equal(me.usage.limit, 1_000_000);
   assert.deepEqual(me.plans.map(p => [p.key, p.pageviews, p.sites, p.inr[0], p.usd[0]]),
     [['starter', 10_000, 1, 299, 6], ['growth', 100_000, 3, 799, 15], ['business', 1_000_000, 10, 2499, 49]]);
   assert.equal(me.is_admin, false);

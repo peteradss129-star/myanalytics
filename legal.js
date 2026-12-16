@@ -5,7 +5,7 @@
 
 const UPDATED = '15 December 2026';
 
-function legalPages({ app, base, trialDays, plans, trialPageviews, trialSites = 3, env = process.env }) {
+function legalPages({ app, base, trialDays, plans, trialPageviews, trialSites = 1, env = process.env }) {
   const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const name = esc((env.LEGAL_NAME || app).trim());
   const address = (env.LEGAL_ADDRESS || '').trim();
@@ -84,7 +84,7 @@ function legalPages({ app, base, trialDays, plans, trialPageviews, trialSites = 
 <p>You must be at least 18 and give a real e-mail address. Keep your password safe: you are responsible for what happens in your account. Tell us at once at ${mail} if you think someone else has access.</p>
 
 <h2>3. Free trial</h2>
-<p>New accounts get a ${trialDays}-day free trial with every feature, up to ${fmt(trialPageviews)} pageviews in total and up to ${trialSites} websites, without a card. When the trial ends without a plan, the dashboard is locked and new visits are no longer recorded. Your existing data is kept, and everything comes back when you choose a plan.</p>
+<p>New accounts get a ${trialDays}-day free trial with every feature, up to ${fmt(trialPageviews)} pageviews in total and ${trialSites === 1 ? '1 website' : `up to ${trialSites} websites`}, without a card. When the trial ends without a plan, the dashboard is locked and new visits are no longer recorded. Your existing data is kept, and everything comes back when you choose a plan.</p>
 
 <h2>4. Plans, limits and payment</h2>
 <p>Plans are priced by pageviews per month, counted across all websites in your account from the day your plan started (for example from the 10th of one month to the 10th of the next), and by how many websites you can add:</p>
