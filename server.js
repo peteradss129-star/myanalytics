@@ -1923,7 +1923,9 @@ const productLd = ldJson({
     lowPrice: PLAN_LIST[0][c][0], highPrice: PLAN_LIST.at(-1)[c][0], url: `${BASE_URL}/pricing` })),
 });
 const websiteLd = ldJson({ '@context': 'https://schema.org', '@type': 'WebSite', name: APP_NAME, url: `${BASE_URL}/` });
-const fillCommon = (html, path) => html.replace('{{NAV}}', navHtml(path)).replace('{{FOOTER}}', footerHtml).replace('{{SEO}}', seoCommon)
+// After the product name in the nav and footer: a thin divider, then "Analytics" (left out when the name says it already).
+const brandSub = /analytics/i.test(APP_NAME) ? '' : '<i class="brand-sep" aria-hidden="true"></i><span class="brand-sub">Analytics</span>';
+const fillCommon = (html, path) => html.replace('{{NAV}}', navHtml(path)).replace('{{FOOTER}}', footerHtml).replaceAll('{{BRAND_SUB}}', brandSub).replace('{{SEO}}', seoCommon)
   .replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS)).replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', YEAR);
 const landingHtml = fillCommon(page('landing.html').replace('{{LD}}', websiteLd + productLd + faqLd(page('landing.html'))), '/home');
 const SITE_PAGES = {

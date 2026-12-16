@@ -861,3 +861,10 @@ main { position: relative; z-index: 1; }
 .mv-switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .25); animation: mv-flip 4s ease-in-out infinite; }
 @keyframes mv-flip { 0%, 40% { transform: none; } 50%, 90% { transform: translateX(24px); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .minis .mv *, .mv-dot { animation: none !important; } }
+
+/* Brand: "Vasera | Analytics" */
+.landing .brand .brand-sep { width: 1.5px; height: 20px; border-radius: 2px; background: var(--line); background: color-mix(in srgb, var(--text) 22%, transparent); margin: 0 2px; }
+.landing .brand .brand-sub { font-weight: 500; color: var(--muted); letter-spacing: -.01em; }
+.foot-brand .brand .brand-sep { height: 16px; }
+/* Phones: the top bar has no room for both "Analytics" and the trial button; the footer still shows it. */
+@media (max-width: 440px) { header.nav .brand-sep, header.nav .brand-sub { display: none; } }
