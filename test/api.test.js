@@ -679,7 +679,7 @@ test('account: trial, name, password change, delete', async () => {
   const me = (await req('/api/me', { cookie: bob })).data;
   assert.equal(me.name, 'Bob Builder');
   assert.equal(me.plan, 'trial');
-  assert.equal(me.trial_days_left, 30);
+  assert.equal(me.trial_days_left, 14);
   assert.equal(me.pass, undefined);
   assert.equal((await req('/api/me', { cookie: owner })).data.plan, 'owner');
 
@@ -895,7 +895,7 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
     assert.ok(!(await checkPlanReminders()).some(x => x.startsWith('frank@')));
     const gina = await signup('gina@example.com');
     assert.ok(gina);
-    db.prepare("UPDATE users SET created_at = ? WHERE email = 'gina@example.com'").run(Date.now() - 28 * 864e5);
+    db.prepare("UPDATE users SET created_at = ? WHERE email = 'gina@example.com'").run(Date.now() - 12 * 864e5);
     assert.ok((await checkPlanReminders()).includes('gina@example.com:trial-3d'));
   } finally { mailer.send = orig; }
   await req('/api/sites?domain=erin.com', { method: 'DELETE', cookie: erin });

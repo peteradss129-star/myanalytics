@@ -21,7 +21,7 @@ const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 const SIGNUPS_OPEN = process.env.SIGNUPS !== 'closed';
 // Product name shown in the dashboard and login pages.
 const APP_NAME = (process.env.APP_NAME || 'Analytics').slice(0, 40);
-const TRIAL_DAYS = Math.max(0, Number(process.env.TRIAL_DAYS || 30));
+const TRIAL_DAYS = Math.max(0, Number(process.env.TRIAL_DAYS || 14));
 // Links in the account menu; each is hidden when not set.
 const httpsUrl = v => (/^https:\/\/[^\s"'<>]+$/.test(v || '') ? v : null);
 const LINKS = {
@@ -752,7 +752,7 @@ const PLANS = {
   business: { name: 'Business', pageviews: 1_000_000, sites: 10, inr: [2499, 24990], usd: [49, 490] },
 };
 const PLAN_LIST = Object.entries(PLANS).map(([key, p]) => ({ key, ...p }));
-const TRIAL_PAGEVIEWS = Math.max(100, Math.floor(Number(process.env.TRIAL_PAGEVIEWS || 1000)));
+const TRIAL_PAGEVIEWS = Math.max(100, Math.floor(Number(process.env.TRIAL_PAGEVIEWS || 10_000)));
 const TRIAL_SITES = Math.max(1, Math.floor(Number(process.env.TRIAL_SITES || 1)));
 const sitesText = n => n === 1 ? '1 website' : `Up to ${n} websites`;
 // Pageviews are counted per plan month: from the day the plan started, to the same day next month
