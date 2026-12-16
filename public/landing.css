@@ -62,7 +62,6 @@ main { position: relative; z-index: 1; }
 .float { position: absolute; z-index: 4; display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 14px; color: var(--muted); white-space: nowrap; animation: bob 6s ease-in-out infinite; }
 .float b { color: var(--text); font-size: 16px; }
 .float-a { left: -4%; bottom: 8%; }
-.float-b { right: 14%; top: -8%; animation-delay: -2s; }
 .float-c { left: 38%; bottom: -10%; animation-delay: -4s; color: var(--text); font-weight: 600; }
 .live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--good); animation: ping 2s ease-out infinite; }
 @keyframes bob { 50% { transform: translateY(-8px); } }
@@ -183,7 +182,6 @@ main { position: relative; z-index: 1; }
   .stage { margin-top: 56px; }
   .shot-back, .float-a, .float-c { display: none; }
   .phone { width: 30%; right: -2%; bottom: -30%; }
-  .float-b { right: 4%; top: -14%; }
   .works { margin-top: 110px; }
   .section { padding-top: 90px; }
   .tile { padding: 22px 22px 0; }
