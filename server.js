@@ -1778,8 +1778,7 @@ const aiAgentRows = monitor.AI_AGENTS.map(([token, company, purpose]) =>
   `<tr><td><code>${escapeHtml(token)}</code></td><td>${escapeHtml(company)}</td><td><span class="purpose ${purpose}">${AI_PURPOSE_TEXT[purpose]}</span></td></tr>`).join('');
 const fillCommon = (html, path) => html.replace('{{NAV}}', navHtml(path)).replace('{{FOOTER}}', footerHtml)
   .replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS)).replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', YEAR);
-const landingHtml = fillCommon(page('landing.html').replace('{{PRICING}}',
-  pricingBlock('    <p class="plans-more" data-reveal><a class="more-link" href="/pricing">Compare all plans and read the pricing FAQ <span aria-hidden="true">→</span></a></p>')), '/home');
+const landingHtml = fillCommon(page('landing.html'), '/home');
 const SITE_PAGES = {
   '/features': ['features.html', `Features · ${APP_NAME}`, 'Traffic, sources, maps, goals and funnels, plus AI visibility, site health, real-user speed, rage clicks and QR codes. Every feature on every plan.'],
   '/ai-visibility': ['ai-visibility.html', `AI visibility: see what ChatGPT reads · ${APP_NAME}`, 'See which AI crawlers read your website, which pages ChatGPT, Claude and Perplexity open to answer people, and how many visitors AI sends you.', 'ai-page'],

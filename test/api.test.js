@@ -920,11 +920,13 @@ test('plans: how many websites each plan allows', async () => {
 
 test('pricing and policy pages', async () => {
   const home = (await req('/home')).data;
-  assert.match(home, /Growth/); assert.match(home, /₹799/); assert.match(home, /\$15/); assert.match(home, /href="\/refund"/);
+  assert.doesNotMatch(home, /id="pricing"/); assert.match(home, /href="\/pricing"/); assert.match(home, /href="\/refund"/); assert.doesNotMatch(home, /\{\{/);
+  const pricing = (await req('/pricing')).data;
+  assert.match(pricing, /Growth/); assert.match(pricing, /₹799/); assert.match(pricing, /\$15/);
   assert.doesNotMatch(home, /class="reasons"/); assert.match(home, /href="\/why-switch"/); assert.doesNotMatch(home.split("<header")[1].split("</header>")[0], /changelog/);
   const why = (await req("/why-switch")).data;
   assert.match(why, /Why switch/); assert.equal((why.match(/class="r-n"/g) || []).length, 10); assert.equal((why.match(/role="tabpanel"/g) || []).length, 4); assert.match(why, /aria-current="page"/);
-  assert.match(home, /Enterprise/); assert.match(home, />Contact us</); assert.match(home, /Every plan includes/); assert.match(home, /1 website</); assert.match(home, /Up to 3 websites/); assert.match(home, /Up to 10 websites/); assert.doesNotMatch(home, /\{\{/);
+  assert.match(pricing, /Enterprise/); assert.match(pricing, />Contact us</); assert.match(pricing, /Every plan includes/); assert.match(pricing, /1 website</); assert.match(pricing, /Up to 3 websites/); assert.match(pricing, /Up to 10 websites/);
   for (const [p, title] of [['/privacy', 'Privacy Policy'], ['/terms', 'Terms of Service'], ['/refund', 'Cancellation &amp; Refund Policy'],
     ['/delivery', 'Delivery Policy'], ['/contact', 'Contact us']]) {
     const r = await req(p);
