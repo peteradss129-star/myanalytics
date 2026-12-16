@@ -1828,7 +1828,9 @@ const pub = f => fs.readFileSync(path.join(__dirname, 'public', f));
 // The tracker without its comment lines and indentation: about a fifth smaller once gzipped.
 const trackerJs = Buffer.from(pub('script.js').toString().split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('//')).join('\n'));
 const escapeHtml = v => v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NAME));
+// "Vasera | Analytics": the word Analytics after a thin divider, unless the name already says it.
+const brandSub = /analytics/i.test(APP_NAME) ? '' : '<i class="brand-sep" aria-hidden="true"></i><span class="brand-sub">Analytics</span>';
+const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NAME)).replaceAll('{{BRAND_SUB}}', brandSub);
 const dashboardHtml = page('index.html');
 const authHtml = page('auth.html');
 const settingsHtml = page('settings.html');
@@ -1924,7 +1926,6 @@ const productLd = ldJson({
 });
 const websiteLd = ldJson({ '@context': 'https://schema.org', '@type': 'WebSite', name: APP_NAME, url: `${BASE_URL}/` });
 // After the product name in the nav and footer: a thin divider, then "Analytics" (left out when the name says it already).
-const brandSub = /analytics/i.test(APP_NAME) ? '' : '<i class="brand-sep" aria-hidden="true"></i><span class="brand-sub">Analytics</span>';
 const fillCommon = (html, path) => html.replace('{{NAV}}', navHtml(path)).replace('{{FOOTER}}', footerHtml).replaceAll('{{BRAND_SUB}}', brandSub).replace('{{SEO}}', seoCommon)
   .replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS)).replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', YEAR);
 const landingHtml = fillCommon(page('landing.html').replace('{{LD}}', websiteLd + productLd + faqLd(page('landing.html'))), '/home');
