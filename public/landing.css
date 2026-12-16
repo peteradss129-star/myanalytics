@@ -743,3 +743,4 @@ main { position: relative; z-index: 1; }
 @media (prefers-reduced-motion: reduce) {
   .merge .m-chip, .merge .m-core, .who-panel { animation: none !important; }
 }
+.why-page { padding-top: 24px; }

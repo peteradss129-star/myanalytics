@@ -1785,6 +1785,7 @@ const SITE_PAGES = {
   '/ai-visibility': ['ai-visibility.html', `AI visibility: see what ChatGPT reads · ${APP_NAME}`, 'See which AI crawlers read your website, which pages ChatGPT, Claude and Perplexity open to answer people, and how many visitors AI sends you.', 'ai-page'],
   '/pricing': ['pricing.html', `Pricing · ${APP_NAME}`, 'Simple pricing by pageviews and websites. Every feature on every plan, in rupees or dollars. Free trial, no card needed.'],
   '/docs': ['docs.html', `Docs: setup guides · ${APP_NAME}`, `Add ${APP_NAME} to WordPress, Shopify, Wix, Webflow, Blogger, Squarespace or any HTML site, and track goals and events.`, 'docs-page'],
+  '/why-switch': ['why-switch.html', `Why switch to ${APP_NAME}`, `Analytics, uptime alerts, real-user speed, rage clicks, AI visibility and QR codes in one small script. Ten reasons people switch to ${APP_NAME}.`],
   '/changelog': ['changelog.html', `What's new · ${APP_NAME}`, `New features and improvements to ${APP_NAME}.`],
 };
 const siteHtml = Object.fromEntries(Object.entries(SITE_PAGES).map(([path, [file, title, desc, cls = '']]) => {

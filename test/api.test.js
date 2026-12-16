@@ -921,7 +921,9 @@ test('plans: how many websites each plan allows', async () => {
 test('pricing and policy pages', async () => {
   const home = (await req('/home')).data;
   assert.match(home, /Growth/); assert.match(home, /₹799/); assert.match(home, /\$15/); assert.match(home, /href="\/refund"/);
-  assert.match(home, /Why switch/); assert.equal((home.match(/class="r-n"/g) || []).length, 10); assert.equal((home.match(/role="tabpanel"/g) || []).length, 4);
+  assert.doesNotMatch(home, /class="reasons"/); assert.match(home, /href="\/why-switch"/); assert.doesNotMatch(home.split("<header")[1].split("</header>")[0], /changelog/);
+  const why = (await req("/why-switch")).data;
+  assert.match(why, /Why switch/); assert.equal((why.match(/class="r-n"/g) || []).length, 10); assert.equal((why.match(/role="tabpanel"/g) || []).length, 4); assert.match(why, /aria-current="page"/);
   assert.match(home, /Enterprise/); assert.match(home, />Contact us</); assert.match(home, /Every plan includes/); assert.match(home, /1 website</); assert.match(home, /Up to 3 websites/); assert.match(home, /Up to 10 websites/); assert.doesNotMatch(home, /\{\{/);
   for (const [p, title] of [['/privacy', 'Privacy Policy'], ['/terms', 'Terms of Service'], ['/refund', 'Cancellation &amp; Refund Policy'],
     ['/delivery', 'Delivery Policy'], ['/contact', 'Contact us']]) {
@@ -931,10 +933,10 @@ test('pricing and policy pages', async () => {
   }
   // The marketing pages: each one complete, with the shared nav marking where you are.
   for (const [p, text] of [['/features', 'Find exactly where you lose people'], ['/ai-visibility', 'OAI-SearchBot'], ['/pricing', 'All plans, <em>side by side'],
-    ['/docs', 'data-404'], ['/changelog', "What's new"]]) {
+    ['/docs', 'data-404'], ['/why-switch', 'One small script'], ['/changelog', "What's new"]]) {
     const r = await req(p);
     assert.equal(r.status, 200, p); assert.ok(r.data.includes(text), p); assert.doesNotMatch(r.data, /\{\{/, p);
-    assert.ok(r.data.includes(`href="${p}" aria-current="page"`), p);
+    if (p !== '/changelog') assert.ok(r.data.includes(`href="${p}" aria-current="page"`), p); // What's new is only in the footer
   }
   assert.match((await req('/pricing')).data, /Up to 10 websites/);
   const sitemap = await req('/sitemap.xml');
