@@ -213,6 +213,15 @@ db.exec(`
   if (!cols.has('plan_start')) db.exec('ALTER TABLE users ADD COLUMN plan_start INTEGER');
   // Plan emails already sent, e.g. "trial-3d,trial-end,2026-12:80" so none goes out twice.
   if (!cols.has('plan_notes')) db.exec('ALTER TABLE users ADD COLUMN plan_notes TEXT');
+  // The admin's own notes about a customer (only the admin sees them).
+  if (!cols.has('admin_note')) db.exec('ALTER TABLE users ADD COLUMN admin_note TEXT');
+}
+// Admin record of every plan given or removed, with the payment received for it, if any.
+db.exec(`CREATE TABLE IF NOT EXISTS plan_log (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at INTEGER NOT NULL, plan TEXT NOT NULL, period TEXT,
+  until INTEGER, amount REAL, currency TEXT, note TEXT)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_plan_log_user ON plan_log(user_id, at)');
+{
 }
 {
   // Secret for the read-only shared dashboard link; NULL = not shared.
@@ -684,6 +693,8 @@ async function handleDeleteAccount(req, res, user) {
     db.prepare('DELETE FROM logins WHERE user_id = ?').run(user.id);
     db.prepare('DELETE FROM resets WHERE user_id = ?').run(user.id);
     db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+    // Payments stay in the books, but without the admin's notes about this person.
+    db.prepare('UPDATE plan_log SET note = NULL WHERE user_id = ?').run(user.id);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   res.setHeader('Set-Cookie', 'sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
@@ -889,9 +900,10 @@ async function checkPlanReminders(now = Date.now()) {
 }
 
 // Admin: give or extend a plan by hand (until online payments are switched on).
-function setPlan(userId, plan, period, now = Date.now()) {
+function setPlan(userId, plan, period, now = Date.now(), pay = {}) {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (!user) return null;
+  let until = null;
   if (plan === 'none') {
     db.prepare('UPDATE users SET plan = NULL, plan_until = NULL, plan_period = NULL, plan_start = NULL WHERE id = ?').run(userId);
   } else {
@@ -901,11 +913,15 @@ function setPlan(userId, plan, period, now = Date.now()) {
     const from = extend ? user.plan_until : now;
     const start = extend ? planStartOf(user) : now;
     const d = new Date(from);
-    const until = period === 'yearly' ? Date.UTC(d.getUTCFullYear() + 1, d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes())
+    until = period === 'yearly' ? Date.UTC(d.getUTCFullYear() + 1, d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes())
       : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes());
     db.prepare('UPDATE users SET plan = ?, plan_until = ?, plan_period = ?, plan_start = ? WHERE id = ?').run(plan, until, period, start, userId);
   }
   gateCache.clear(); usageCache.delete(userId);
+  const amount = Number(pay.amount) > 0 ? Math.round(Number(pay.amount) * 100) / 100 : null;
+  db.prepare('INSERT INTO plan_log(user_id, at, plan, period, until, amount, currency, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, now, plan, plan === 'none' ? null : period, until, amount, amount ? (pay.currency === 'usd' ? 'usd' : 'inr') : null,
+      String(pay.note || '').trim().slice(0, 300) || null);
   return db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
 }
 function adminUsers(now = Date.now()) {
@@ -916,6 +932,58 @@ function adminUsers(now = Date.now()) {
       pageviews: pl.cycle ? cycleUsage(u.id, pl.cycle, now) : null, limit: pl.limit, resets_at: pl.cycle && pl.plan !== 'trial' ? pl.cycle.end : null,
       sites: db.prepare('SELECT COUNT(*) AS n FROM sites WHERE user_id = ?').get(u.id).n };
   });
+}
+
+// The admin portal: every customer with their plan, usage, sites and last activity, plus totals.
+const lastEventQ = db.prepare('SELECT MAX(ts) AS t FROM events WHERE domain = ?');
+function adminCustomer(u, now = Date.now()) {
+  const pl = planOf(u, now);
+  const sites = db.prepare('SELECT domain, created_at FROM sites WHERE user_id = ? ORDER BY created_at').all(u.id)
+    .map(x => ({ domain: x.domain, created_at: x.created_at, last_seen: lastEventQ.get(x.domain).t || null }));
+  const last = Math.max(0, ...sites.map(x => x.last_seen || 0)) || null;
+  return {
+    id: u.id, email: u.email, name: u.name || null, created_at: u.created_at, plan: pl.plan, plan_name: pl.name,
+    active: pl.active, until: pl.until || null, period: pl.period || null,
+    pageviews: pl.cycle ? cycleUsage(u.id, pl.cycle, now) : null, limit: pl.limit,
+    resets_at: pl.cycle && pl.plan !== 'trial' ? pl.cycle.end : null,
+    sites, last_seen: last, telegram: !!u.telegram_chat, note: u.admin_note || '',
+  };
+}
+function adminOverview(now = Date.now()) {
+  const customers = db.prepare('SELECT * FROM users ORDER BY created_at DESC').all().filter(u => !isOwner(u)).map(u => adminCustomer(u, now));
+  const paying = customers.filter(c => PLANS[c.plan] && c.active);
+  const since = (ms, cur) => db.prepare('SELECT COALESCE(SUM(amount), 0) AS n FROM plan_log WHERE at >= ? AND currency = ?').get(ms, cur).n;
+  const d = new Date(now), monthStartAt = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  const dayStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const signups = [];
+  for (let i = 29; i >= 0; i--) {
+    const from = dayStart - i * DAY;
+    signups.push({ day: from, n: customers.filter(c => c.created_at >= from && c.created_at < from + DAY).length });
+  }
+  return {
+    summary: {
+      customers: customers.length, paying: paying.length,
+      trial: customers.filter(c => c.plan === 'trial').length,
+      ended: customers.filter(c => !c.active).length,
+      ending_soon: customers.filter(c => c.active && c.until && c.until - now <= 7 * DAY).length,
+      near_limit: customers.filter(c => c.limit && c.pageviews >= c.limit * 0.8).length,
+      by_plan: Object.fromEntries(PLAN_LIST.map(p => [p.key, paying.filter(c => c.plan === p.key).length])),
+      collected_month: { inr: since(monthStartAt, 'inr'), usd: since(monthStartAt, 'usd') },
+      signups_30d: signups.reduce((t, x) => t + x.n, 0),
+    },
+    signups, customers, plans: PLAN_LIST,
+  };
+}
+const adminHistory = userId => db.prepare('SELECT at, plan, period, until, amount, currency, note FROM plan_log WHERE user_id = ? ORDER BY at DESC, id DESC').all(userId);
+const csvCell = v => { const t = v == null ? '' : String(v); return /[",\n\r]|^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""')}"` : t; };
+function adminCsv(now = Date.now()) {
+  const day = ms => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
+  const rows = [['email', 'name', 'plan', 'active', 'period', 'plan_until', 'pageviews', 'limit', 'resets_on', 'sites', 'domains', 'last_seen', 'joined', 'telegram', 'note']];
+  for (const c of adminOverview(now).customers) {
+    rows.push([c.email, c.name, c.plan_name, c.active ? 'yes' : 'no', c.period, day(c.until), c.pageviews, c.limit, day(c.resets_at),
+      c.sites.length, c.sites.map(x => x.domain).join(' '), day(c.last_seen), day(c.created_at), c.telegram ? 'yes' : 'no', c.note]);
+  }
+  return '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
 // ---------- Ingest ----------
@@ -1752,6 +1820,7 @@ const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NA
 const dashboardHtml = page('index.html');
 const authHtml = page('auth.html');
 const settingsHtml = page('settings.html');
+const adminHtml = page('admin.html');
 const footerHtml = page('footer.html');
 const money = (cur, n) => (cur === 'inr' ? '₹' : '$') + Number(n).toLocaleString(cur === 'inr' ? 'en-IN' : 'en-US');
 const planCards = PLAN_LIST.map(p => {
@@ -1835,6 +1904,7 @@ const ASSETS = {
   '/auth.js': [pub('auth.js'), 'application/javascript; charset=utf-8'],
   '/account.js': [pub('account.js'), 'application/javascript; charset=utf-8'],
   '/settings.js': [pub('settings.js'), 'application/javascript; charset=utf-8'],
+  '/admin.js': [pub('admin.js'), 'application/javascript; charset=utf-8'],
   '/app.css': [pub('app.css'), 'text/css; charset=utf-8'],
   '/logo.svg': [pub('logo.svg'), 'image/svg+xml'],
   '/world.json': [pub('world.json'), 'application/json'],
@@ -1914,6 +1984,11 @@ const server = http.createServer(async (req, res) => {
       if (user) return redirect(res, '/');
       return send(res, 200, withTheme(authHtml, themeOf(cookies(req).theme)), HTML, SECURITY_HEADERS);
     }
+    if (p === '/admin') {
+      if (!user) return redirect(res, '/login');
+      if (!isOwner(user)) return send(res, 404, 'Not found', 'text/plain; charset=utf-8', SECURITY_HEADERS);
+      return send(res, 200, withTheme(adminHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    }
     if (p === '/settings') {
       if (!user) return redirect(res, '/login');
       return send(res, 200, withTheme(settingsHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
@@ -1951,13 +2026,33 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/admin/')) {
         if (!isOwner(user)) return json(res, 404, { error: 'Not found' });
         if (p === '/api/admin/users' && req.method === 'GET') return json(res, 200, { users: adminUsers(), plans: PLAN_LIST });
+        if (p === '/api/admin/overview' && req.method === 'GET') return json(res, 200, adminOverview());
+        if (p === '/api/admin/export.csv' && req.method === 'GET') {
+          return send(res, 200, adminCsv(), 'text/csv; charset=utf-8', { ...SECURITY_HEADERS, 'Cache-Control': 'no-store',
+            'Content-Disposition': `attachment; filename="customers-${new Date().toISOString().slice(0, 10)}.csv"` });
+        }
+        {
+          const m = /^\/api\/admin\/customers\/(\d+)$/.exec(p);
+          if (m && req.method === 'GET') {
+            const u = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(m[1]));
+            if (!u || isOwner(u)) return json(res, 404, { error: 'Customer not found' });
+            return json(res, 200, { customer: adminCustomer(u), history: adminHistory(u.id) });
+          }
+        }
+        if (p === '/api/admin/note' && req.method === 'POST') {
+          const body = (await readJson(req)) || {};
+          const r = db.prepare('UPDATE users SET admin_note = ? WHERE id = ?').run(String(body.note || '').slice(0, 4000) || null, Number(body.id));
+          if (!r.changes) return json(res, 404, { error: 'Customer not found' });
+          return json(res, 200, { ok: true });
+        }
         if (p === '/api/admin/plan' && req.method === 'POST') {
           const body = (await readJson(req)) || {};
           const plan = String(body.plan || ''), period = body.period === 'yearly' ? 'yearly' : 'monthly';
           if (plan !== 'none' && !PLANS[plan]) return json(res, 400, { error: 'Unknown plan' });
-          const u = setPlan(Number(body.id), plan, period);
+          if (body.amount != null && body.amount !== '' && !(Number(body.amount) >= 0)) return json(res, 400, { error: 'Amount must be a number' });
+          const u = setPlan(Number(body.id), plan, period, Date.now(), { amount: body.amount, currency: body.currency, note: body.note });
           if (!u) return json(res, 404, { error: 'User not found' });
-          return json(res, 200, { users: adminUsers(), plans: PLAN_LIST });
+          return json(res, 200, { users: adminUsers(), plans: PLAN_LIST, customer: isOwner(u) ? null : adminCustomer(u), history: adminHistory(u.id) });
         }
       }
       // Trial over or plan run out: the dashboard is locked until a plan is chosen.

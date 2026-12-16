@@ -23,6 +23,7 @@
           <div class="menu-sep"></div>
           <a class="opt" href="/" role="menuitem">Dashboard</a>
           <a class="opt" href="/settings" role="menuitem">Account settings</a>
+          <a class="opt hidden" id="link-admin" href="/admin" role="menuitem">Customers (admin)</a>
           <div class="menu-label muted">Theme</div>
           <div class="theme-switch" role="group" aria-label="Theme"><button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button></div>
           <a class="opt ext hidden" id="link-help" target="_blank" rel="noopener" role="menuitem">Help center</a>
@@ -84,11 +85,8 @@
 
   <section class="card settings hidden" id="admin">
     <h2>Customers <span class="muted small-h">only you see this</span></h2>
-    <p class="muted">Until online payments are switched on: when a customer pays you, give or extend their plan here. Extending the same plan adds a month or a year to its end date.</p>
-    <p class="admin-sum" id="admin-sum"></p>
-    <input type="search" id="admin-search" placeholder="Search by e-mail" aria-label="Search customers">
-    <div class="admin-list" id="admin-list"></div>
-    <p class="note" id="admin-msg" role="status"></p>
+    <p class="muted">Every customer, their plan, usage and websites, with payments and your notes, is in the admin portal.</p>
+    <p><a class="btn-link" href="/admin">Open the admin portal →</a></p>
   </section>
 
   <section class="card settings" id="security">

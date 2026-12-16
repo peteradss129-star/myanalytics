@@ -973,3 +973,52 @@ test('plans: pageviews are counted per month from the day the plan started', () 
   const old = { ...user(ten), plan_start: null, plan_until: Date.UTC(2027, 0, 10) };
   assert.equal(planOf(old, Date.UTC(2026, 11, 20)).cycle.start, Date.UTC(2026, 11, 10));
 });
+
+test('admin portal: only the owner, customers, payments, notes and CSV', async () => {
+  resetRateLimits();
+  const login = async (email, password) => (await req('/api/login', { method: 'POST', body: { email, password } })).cookie
+    || (await req('/api/signup', { method: 'POST', body: { email, password } })).cookie;
+  const own = await login('owner@example.com', 'owner-password');
+  const ivy = await login('ivy@example.com', 'ivy-password-1');
+  await req('/api/me', { method: 'PATCH', cookie: ivy, body: { name: '=HYPERLINK("x")' } });
+  await req('/api/sites', { method: 'POST', cookie: ivy, body: { domain: 'ivy-shop.com' } });
+
+  // The page and its API are the owner's alone.
+  assert.equal((await req('/admin')).status, 302);
+  assert.equal((await req('/admin', { cookie: ivy })).status, 404);
+  assert.equal((await req('/api/admin/overview', { cookie: ivy })).status, 404);
+  const page = await req('/admin', { cookie: own });
+  assert.equal(page.status, 200); assert.match(page.data, /admin\.js/); assert.doesNotMatch(page.data, /\{\{/);
+
+  let o = (await req('/api/admin/overview', { cookie: own })).data;
+  const c = o.customers.find(x => x.email === 'ivy@example.com');
+  assert.ok(c); assert.equal(c.plan, 'trial'); assert.deepEqual(c.sites.map(s => s.domain), ['ivy-shop.com']); assert.equal(c.last_seen, null);
+  assert.ok(!o.customers.some(x => x.email === 'owner@example.com'));
+  assert.equal(o.signups.length, 30); assert.ok(o.summary.signups_30d >= 1);
+  const before = o.summary.collected_month.inr;
+
+  // Visits show up as last activity.
+  await event('ivy-shop.com');
+  o = (await req('/api/admin/overview', { cookie: own })).data;
+  assert.ok(o.customers.find(x => x.email === 'ivy@example.com').last_seen > Date.now() - 60_000);
+
+  // A plan with a payment: recorded in the history and in this month's total.
+  assert.equal((await req('/api/admin/plan', { method: 'POST', cookie: own, body: { id: c.id, plan: 'starter', amount: 'abc' } })).status, 400);
+  const set = await req('/api/admin/plan', { method: 'POST', cookie: own, body: { id: c.id, plan: 'starter', period: 'monthly', amount: '299', currency: 'inr', note: 'UPI ref 4521' } });
+  assert.equal(set.status, 200); assert.equal(set.data.customer.plan, 'starter');
+  assert.equal(set.data.history[0].amount, 299); assert.equal(set.data.history[0].note, 'UPI ref 4521');
+  o = (await req('/api/admin/overview', { cookie: own })).data;
+  assert.equal(o.summary.collected_month.inr, before + 299); assert.ok(o.summary.paying >= 1);
+
+  // Notes, and the detail view.
+  assert.equal((await req('/api/admin/note', { method: 'POST', cookie: own, body: { id: c.id, note: 'Called on Monday' } })).status, 200);
+  const one = (await req('/api/admin/customers/' + c.id, { cookie: own })).data;
+  assert.equal(one.customer.note, 'Called on Monday'); assert.equal(one.history.length, 1);
+  assert.equal((await req('/api/admin/customers/999999', { cookie: own })).status, 404);
+
+  // CSV: one row per customer; cells that a spreadsheet would run as a formula are made plain text.
+  const csv = await req('/api/admin/export.csv', { cookie: own });
+  assert.equal(csv.status, 200); assert.match(csv.data, /^﻿?email,name,plan/);
+  assert.match(csv.data, /ivy@example\.com,"'=HYPERLINK\(""x""\)",Starter/);
+  assert.equal((await req('/api/admin/export.csv', { cookie: ivy })).status, 404);
+});

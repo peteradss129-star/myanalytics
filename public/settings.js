@@ -40,7 +40,7 @@
     }
     $('plan-note').textContent = me.plan === 'owner' ? '' : `Every plan has every feature. Pageviews are counted across all your sites, per month from the day your plan started.${me.sites && me.sites.limit ? ` You use ${me.sites.used} of ${me.sites.limit} website${me.sites.limit === 1 ? '' : 's'}.` : ''}`;
     if (me.plan !== 'owner') { $('plan-pick').classList.remove('hidden'); renderPick(me); }
-    if (me.is_admin) loadAdmin();
+    if (me.is_admin) $('admin').classList.remove('hidden');
   }
 
   function renderPick(me) {
@@ -83,54 +83,6 @@
     window.Account.me.then(renderPick);
   }));
 
-  // ---------- Admin: customers and their plans ----------
-  let admin = null;
-  function loadAdmin() {
-    $('admin').classList.remove('hidden');
-    api('/api/admin/users').then(d => { admin = d; renderAdmin(); }).catch(err => say('admin-msg', err.message, true));
-  }
-  function renderAdmin() {
-    const q = $('admin-search').value.trim().toLowerCase();
-    const list = $('admin-list'); list.textContent = '';
-    const rows = admin.users.filter(u => !q || u.email.toLowerCase().includes(q));
-    const n = k => admin.users.filter(u => u.plan === k).length;
-    const paid = admin.users.filter(u => admin.plans.some(p => p.key === u.plan)).length;
-    $('admin-sum').textContent = `${admin.users.length - n('owner')} customers · ${paid} paying · ${n('trial')} on trial · ${n('trial_ended') + n('expired')} ended`;
-    if (!rows.length) { list.appendChild(el('p', 'muted', 'No customers match.')); return; }
-    for (const u of rows.slice(0, 100)) {
-      const row = el('div', 'admin-row');
-      const who = el('div', 'admin-who');
-      who.appendChild(el('b', null, u.email));
-      const status = u.plan === 'owner' ? 'Owner' : `${u.plan_name}${u.until && u.plan !== 'trial_ended' ? (u.active ? ' · until ' : ' · ended ') + fmtDate(u.until) : ''}`;
-      const use = u.pageviews == null ? '' : ` · ${fmtInt(u.pageviews)}${u.limit ? ' / ' + fmtInt(u.limit) : ''} pageviews${u.resets_at ? ', back to 0 on ' + fmtDate(u.resets_at) : ''}`;
-      who.appendChild(el('span', 'muted', `${status} · ${u.sites} site${u.sites === 1 ? '' : 's'}${use}`));
-      who.appendChild(el('span', 'muted', `Joined ${fmtDate(u.created_at)}${u.name ? ' · ' + u.name : ''}`));
-      row.appendChild(who);
-      if (u.plan !== 'owner') {
-        const form = el('form', 'admin-set');
-        const plan = el('select'); plan.setAttribute('aria-label', 'Plan for ' + u.email);
-        for (const p of admin.plans) { const o = el('option', null, p.name); o.value = p.key; plan.appendChild(o); }
-        const none = el('option', null, 'No plan'); none.value = 'none'; plan.appendChild(none);
-        plan.value = admin.plans.some(p => p.key === u.plan) ? u.plan : 'growth';
-        const per = el('select'); per.setAttribute('aria-label', 'Period');
-        for (const [v, n] of [['monthly', '+1 month'], ['yearly', '+1 year']]) { const o = el('option', null, n); o.value = v; per.appendChild(o); }
-        if (u.period) per.value = u.period;
-        const go = el('button', 'ghost', 'Apply'); go.type = 'submit';
-        form.append(plan, per, go);
-        form.addEventListener('submit', e => {
-          e.preventDefault();
-          if (plan.value === 'none' && !confirm(`Remove the plan from ${u.email}? Their dashboard locks and tracking stops.`)) return;
-          go.disabled = true;
-          api('/api/admin/plan', { method: 'POST', body: JSON.stringify({ id: u.id, plan: plan.value, period: per.value }) })
-            .then(d => { admin = d; renderAdmin(); say('admin-msg', `Saved for ${u.email}`); })
-            .catch(err => { go.disabled = false; say('admin-msg', err.message, true); });
-        });
-        row.appendChild(form);
-      }
-      list.appendChild(row);
-    }
-  }
-  $('admin-search').addEventListener('input', () => { if (admin) renderAdmin(); });
 
   window.Account.me.then(me => {
     $('name').value = me.name || '';

@@ -35,6 +35,7 @@
     link('link-help', me.links.help);
     link('link-feedback', me.links.feedback);
     link('link-support', me.links.support ? 'mailto:' + me.links.support : null);
+    link('link-admin', me.is_admin ? '/admin' : null);
   }
 
   const menu = $('account-menu'), btn = $('account-btn');

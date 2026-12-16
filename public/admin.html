@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Customers · {{APP_NAME}}</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="admin-page">
+<div class="glow" aria-hidden="true"></div>
+<div class="wrap admin-wrap">
+  <header class="topbar">
+    <a class="brand" href="/"><img src="/logo.svg" alt="" width="28" height="28"><span>{{APP_NAME}}</span></a>
+    <div class="account">
+      <a class="trial hidden" id="trial" href="/settings#plan"><span id="trial-text"></span><span class="sep" aria-hidden="true"></span><b>Choose a plan</b></a>
+      <div class="picker">
+        <button type="button" class="account-btn" id="account-btn" aria-haspopup="true" aria-expanded="false">
+          <span id="account-name"></span><span class="avatar" id="avatar" aria-hidden="true"></span>
+        </button>
+        <div class="menu account-menu hidden" id="account-menu" role="menu">
+          <div class="menu-head"><span class="muted">Signed in as</span><b id="account-email"></b></div>
+          <div class="menu-sep"></div>
+          <a class="opt" href="/" role="menuitem">Dashboard</a>
+          <a class="opt" href="/settings" role="menuitem">Account settings</a>
+          <a class="opt hidden" id="link-admin" href="/admin" role="menuitem">Customers (admin)</a>
+          <div class="menu-label muted">Theme</div>
+          <div class="theme-switch" role="group" aria-label="Theme"><button type="button" data-set-theme="system">Auto</button><button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="dark">Dark</button></div>
+          <a class="opt ext hidden" id="link-help" target="_blank" rel="noopener" role="menuitem">Help center</a>
+          <a class="opt ext hidden" id="link-support" role="menuitem">Contact support</a>
+          <a class="opt ext hidden" id="link-feedback" target="_blank" rel="noopener" role="menuitem">Feature requests</a>
+          <div class="menu-sep"></div>
+          <button type="button" class="opt" id="logout" role="menuitem">Log out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="admin-head">
+    <div>
+      <h1 class="page-title">Customers</h1>
+      <p class="muted">Only you see this page. Give plans, record payments and keep notes on every customer.</p>
+    </div>
+    <a class="btn-link" href="/api/admin/export.csv" download>Export CSV</a>
+  </div>
+
+  <section class="admin-tiles" id="tiles" aria-label="Totals"></section>
+
+  <section class="card admin-signups">
+    <div class="signups-head"><h2>New signups</h2><span class="muted" id="signups-total"></span></div>
+    <div class="signups" id="signups" role="img"></div>
+    <div class="signups-axis muted"><span id="signups-from"></span><span>Today</span></div>
+  </section>
+
+  <section class="card admin-list-card">
+    <div class="admin-tools">
+      <div class="seg" role="group" aria-label="Show" id="filters"></div>
+      <span class="spacer"></span>
+      <select id="sort" aria-label="Sort by">
+        <option value="new">Newest first</option>
+        <option value="active">Last active</option>
+        <option value="usage">Most pageviews</option>
+        <option value="ending">Ending first</option>
+      </select>
+      <input type="search" id="q" placeholder="Search e-mail, name or website" aria-label="Search customers">
+    </div>
+    <table class="admin-table">
+      <thead><tr><th scope="col">Customer</th><th scope="col">Plan</th><th scope="col">Pageviews this plan month</th><th scope="col">Websites</th><th scope="col">Last visit recorded</th><th scope="col">Joined</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="muted admin-empty hidden" id="empty">No customers match.</p>
+  </section>
+</div>
+
+<div class="scrim hidden" id="scrim"></div>
+<aside class="drawer hidden" id="drawer" role="dialog" aria-modal="true" aria-labelledby="d-email">
+  <div class="drawer-head">
+    <div><h2 id="d-email"></h2><span class="muted" id="d-name"></span></div>
+    <button type="button" class="icon ghost" id="d-close" aria-label="Close">×</button>
+  </div>
+  <dl class="facts" id="d-facts"></dl>
+
+  <h3>Websites</h3>
+  <ul class="d-sites" id="d-sites"></ul>
+
+  <h3>Give or extend a plan</h3>
+  <form id="d-plan" class="d-plan">
+    <div class="d-row">
+      <select id="d-plan-key" aria-label="Plan"></select>
+      <select id="d-period" aria-label="Period"><option value="monthly">+1 month</option><option value="yearly">+1 year</option></select>
+    </div>
+    <div class="d-row">
+      <select id="d-cur" aria-label="Currency"><option value="inr">₹</option><option value="usd">$</option></select>
+      <input type="text" inputmode="decimal" id="d-amount" placeholder="Amount received (optional)" aria-label="Amount received">
+    </div>
+    <input type="text" id="d-note" maxlength="300" placeholder="Payment note, e.g. UPI ref 4521 (optional)" aria-label="Payment note">
+    <div class="form-actions"><span class="note" id="d-plan-msg" role="status"></span><span class="spacer"></span><button class="primary" type="submit">Apply</button></div>
+    <p class="muted small">Extending the same plan adds a month or a year to its end date and keeps its reset day. A different plan starts today.</p>
+  </form>
+
+  <h3>Your notes</h3>
+  <form id="d-notes" class="stack">
+    <textarea id="d-note-text" rows="4" maxlength="4000" placeholder="Anything to remember about this customer" aria-label="Your notes"></textarea>
+    <div class="form-actions"><span class="note" id="d-notes-msg" role="status"></span><span class="spacer"></span><button type="submit">Save notes</button></div>
+  </form>
+
+  <h3>Plan and payment history</h3>
+  <ol class="d-history" id="d-history"></ol>
+</aside>
+<script src="/account.js"></script>
+<script src="/admin.js"></script>
+</body>
+</html>
