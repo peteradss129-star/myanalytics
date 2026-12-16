@@ -742,3 +742,55 @@ main { position: relative; z-index: 1; }
   .merge .m-chip, .merge .m-core, .who-panel { animation: none !important; }
 }
 .why-page { padding-top: 24px; }
+
+/* ---------- Why switch: comparison table ---------- */
+.vs { margin-top: 80px; }
+.vs-head { text-align: center; max-width: 640px; margin: 0 auto 28px; }
+.vs-head h2 { font-size: clamp(28px, 3.4vw, 40px); }
+.vs-head p { margin: 10px 0 0; font-size: 17px; line-height: 1.55; }
+.vs-scroll { overflow-x: auto; border-radius: 24px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow); }
+.vs-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.vs-table { width: 100%; min-width: 680px; border-collapse: separate; border-spacing: 0; font-size: 15px; }
+.vs-table th, .vs-table td { padding: 14px 16px; border-bottom: 1px solid var(--line); text-align: center; vertical-align: middle; }
+.vs-table tbody tr:last-child > * { border-bottom: 0; }
+.vs-table tbody th { text-align: left; font-weight: 600; width: 30%; }
+.vs-table thead th { font-size: 14px; font-weight: 650; color: var(--muted); padding: 20px 14px 16px; width: 23.3%; line-height: 1.35; }
+.vs-table thead th > * { vertical-align: middle; }
+.vs-table thead th.ours { color: var(--text); font-size: 16px; }
+.vs-table thead th.ours img { border-radius: 8px; margin-right: 8px; }
+.vs-table .ours { background: var(--wash); }
+.vs-table thead .ours { box-shadow: inset 0 3px 0 var(--accent); }
+.vs-table td small { display: block; margin-top: 4px; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.vs-table td.ours small { color: var(--text); }
+.mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 13px; font-weight: 800; line-height: 1; }
+.m-y .mark, .mark.m-y { background: rgba(31, 122, 77, .14); color: var(--good); }
+.m-y .mark::before, .mark.m-y::before { content: "✓"; }
+.m-p .mark, .mark.m-p { background: rgba(176, 122, 0, .15); color: var(--warn); }
+.m-p .mark::before, .mark.m-p::before { content: "–"; font-size: 16px; }
+.m-n .mark, .mark.m-n { background: var(--line); color: var(--muted); }
+.m-n .mark::before, .mark.m-n::before { content: "×"; font-size: 16px; font-weight: 600; }
+.vs-best th, .vs-best td { font-size: 14px; line-height: 1.45; color: var(--muted); padding-top: 18px; padding-bottom: 20px; }
+.vs-best td.ours { color: var(--text); font-weight: 600; }
+.vs-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; margin-top: 14px; }
+.vs-foot p { margin: 0; }
+.vs-key { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 0; margin: 0; font-size: 14px; color: var(--muted); }
+.vs-key li { display: inline-flex; align-items: center; gap: 8px; }
+.vs-key .mark { width: 20px; height: 20px; font-size: 11px; }
+@media (max-width: 760px) {
+  .vs { margin-top: 56px; }
+  /* Phones: the feature on its own line, the three answers side by side under it. */
+  .vs-table { min-width: 0; font-size: 14px; }
+  .vs-table thead, .vs-table tbody { display: block; }
+  .vs-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+  .vs-table tbody tr:last-child { border-bottom: 0; }
+  .vs-table th, .vs-table td { border-bottom: 0; padding: 10px 6px; width: auto !important; }
+  .vs-table thead td { display: none; }
+  .vs-table thead th { font-size: 12.5px; padding: 14px 6px 12px; }
+  .vs-table thead th.ours { font-size: 14px; }
+  .vs-table thead th.ours img { display: block; margin: 0 auto 4px; width: 24px; height: 24px; }
+  .vs-table thead { position: sticky; top: 68px; z-index: 2; background: var(--card); border-radius: 24px 24px 0 0; }
+  .vs-scroll { overflow: visible; }
+  .vs-table tbody th { grid-column: 1 / -1; padding: 14px 14px 2px; font-size: 14.5px; }
+  .vs-table td small { font-size: 12px; }
+  .vs-best td { font-size: 12.5px; }
+}
