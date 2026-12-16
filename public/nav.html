@@ -1,5 +1,5 @@
 <header class="nav">
-  <a class="brand" href="/home"><img class="only-light" src="/logo.svg" alt="" width="30" height="30"><img class="only-dark" src="/logo-dark.svg" alt="" width="30" height="30"><span>{{APP_NAME}}</span>{{BRAND_SUB}}</a>
+  <a class="brand" href="/home"><img class="only-light" src="/logo.svg" alt="" width="36" height="36"><img class="only-dark" src="/logo-dark.svg" alt="" width="36" height="36"><span class="wordmark" role="img" aria-label="{{APP_NAME}}"></span>{{BRAND_SUB}}</a>
   <nav class="nav-links" aria-label="Main">
     <a href="/features">Features</a>
     <a href="/ai-visibility">AI visibility</a>
@@ -9,8 +9,12 @@
   </nav>
   <div class="nav-cta">
     <a class="link-quiet" href="/login">Log in</a>
-    <a class="btn btn-primary" href="/signup">Start free trial</a>
+    <a class="btn btn-primary" href="/signup"><span class="cta-long">Start free trial</span><span class="cta-short">Try free</span></a>
   </div>
+  <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+    <svg class="only-light" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+    <svg class="only-dark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg>
+  </button>
   <details class="nav-menu">
     <summary aria-label="Menu"><span></span><span></span><span></span></summary>
     <nav class="nav-sheet" aria-label="Menu">

@@ -1966,6 +1966,7 @@ const ASSETS = {
   '/landing.css': [pub('landing.css'), 'text/css; charset=utf-8'],
   '/qr.js': [pub('qr.js'), 'application/javascript; charset=utf-8'],
   '/fx.js': [pub('fx.js'), 'application/javascript; charset=utf-8'],
+  '/theme.js': [pub('theme.js'), 'application/javascript; charset=utf-8'],
   '/img/world-dots.svg': [pub('img/world-dots.svg'), 'image/svg+xml'],
 };
 // Landing page screenshots (public/img), cached by browsers for a day.
@@ -2051,15 +2052,15 @@ const server = http.createServer(async (req, res) => {
       if (!user) return redirect(res, '/login');
       return send(res, 200, withTheme(settingsHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
     }
-    if (legalHtml[p]) return send(res, 200, withTheme(legalHtml[p], themeOf(user ? user.theme : cookies(req).theme)), HTML,
+    if (legalHtml[p]) return send(res, 200, withTheme(legalHtml[p], themeOf(cookies(req).theme || (user && user.theme))), HTML,
       { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
-    if (siteHtml[p]) return send(res, 200, withTheme(siteHtml[p], themeOf(user ? user.theme : cookies(req).theme)), HTML,
+    if (siteHtml[p]) return send(res, 200, withTheme(siteHtml[p], themeOf(cookies(req).theme || (user && user.theme))), HTML,
       { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
     if (p === '/sitemap.xml') return send(res, 200, sitemapXml, 'application/xml; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     if (p === '/robots.txt') return send(res, 200, robotsTxt, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     // Visitors who aren't logged in see the landing page; /home always shows it.
     if (p === '/home' || ((p === '/' || p === '/index.html') && !user)) {
-      return send(res, 200, withTheme(landingHtml, themeOf(user ? user.theme : cookies(req).theme)), HTML,
+      return send(res, 200, withTheme(landingHtml, themeOf(cookies(req).theme || (user && user.theme))), HTML,
         { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
     }
     if (p === '/' || p === '/index.html') {

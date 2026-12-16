@@ -849,3 +849,9 @@ body.drawer-open { overflow: hidden; }
   .c-sites { max-width: none; }
   .drawer { padding: 16px 16px 28px; }
 }
+
+/* Wordmark: the lettering from the Vasera logo, used as a mask so it takes the theme's text colour. */
+.wordmark { display: inline-block; flex: none; height: 15px; aspect-ratio: 258 / 37; background: currentColor;
+  -webkit-mask: url(/img/wordmark.png) center / contain no-repeat; mask: url(/img/wordmark.png) center / contain no-repeat; }
+.brand { gap: 12px; }
+@media (forced-colors: active) { .wordmark { background: CanvasText; } }
