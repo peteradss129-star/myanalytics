@@ -180,7 +180,7 @@
     }
 
     const key = $('d-plan-key'); key.textContent = '';
-    for (const p of data.plans) { const o = el('option', null, `${p.name} · ${fmtInt(p.pageviews)} pageviews · ${money('inr', p.inr[0])} / ${money('usd', p.usd[0])} a month`); o.value = p.key; key.appendChild(o); }
+    for (const p of data.plans) { const o = el('option', null, `${p.name} · ${money('inr', p.inr[0])} / ${money('usd', p.usd[0])} a month`); o.value = p.key; key.appendChild(o); }
     const none = el('option', null, 'Remove plan'); none.value = 'none'; key.appendChild(none);
     key.value = data.plans.some(p => p.key === c.plan) ? c.plan : data.plans[0].key;
     $('d-period').value = c.period || 'monthly';
