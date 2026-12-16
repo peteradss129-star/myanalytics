@@ -834,7 +834,9 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
   let me = (await req('/api/me', { cookie: erin })).data;
   assert.equal(me.plan, 'trial'); assert.equal(me.active, true); assert.equal(me.usage.limit, 1_000_000);
   assert.deepEqual(me.plans.map(p => [p.key, p.pageviews, p.sites, p.inr[0], p.usd[0]]),
-    [['starter', 10_000, 1, 299, 6], ['growth', 100_000, 3, 799, 15], ['business', 1_000_000, 10, 2499, 49]]);
+    [['pro_10k', 10_000, null, 499, 9], ['pro_25k', 25_000, null, 799, 14], ['pro_50k', 50_000, null, 1099, 19], ['pro_100k', 100_000, null, 1499, 25],
+      ['pro_250k', 250_000, null, 1999, 34], ['pro_500k', 500_000, null, 2999, 49], ['pro_1m', 1_000_000, null, 4199, 69], ['pro_2m', 2_000_000, null, 5999, 99]]);
+  assert.ok(me.plans.every(p => p.name.startsWith('Pro ') && p.inr[1] === p.inr[0] * 10 && p.usd[1] === p.usd[0] * 10));
   assert.equal(me.is_admin, false);
   assert.equal((await req('/api/admin/users', { cookie: erin })).status, 404);
 
@@ -853,14 +855,14 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
   assert.equal(list.status, 200);
   assert.equal(list.data.users.find(u => u.email === 'erin@example.com').plan, 'trial_ended');
   assert.equal((await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'gold' } })).status, 400);
-  const set = await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'starter', period: 'monthly' } });
-  assert.equal(set.data.users.find(u => u.email === 'erin@example.com').plan, 'starter');
+  const set = await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'pro_10k', period: 'monthly' } });
+  assert.equal(set.data.users.find(u => u.email === 'erin@example.com').plan, 'pro_10k');
   me = (await req('/api/me', { cookie: erin })).data;
-  assert.equal(me.plan, 'starter'); assert.equal(me.active, true); assert.equal(me.usage.limit, 10_000);
+  assert.equal(me.plan, 'pro_10k'); assert.equal(me.active, true); assert.equal(me.usage.limit, 10_000);
   assert.ok(me.plan_until > Date.now() + 27 * 864e5);
   assert.equal((await req('/api/stats?site=erin.com', { cookie: erin })).status, 200);
   // Extending the same plan adds to its end date.
-  await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'starter', period: 'yearly' } });
+  await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'pro_10k', period: 'yearly' } });
   assert.ok((await req('/api/me', { cookie: erin })).data.plan_until > Date.now() + 390 * 864e5);
 
   // Monthly limit: the 10,000th pageview is stored and e-mails the owner; the next is not.
@@ -881,7 +883,7 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
     assert.equal(sent.filter(m => m.to === 'erin@example.com' && /Tracking paused/.test(m.subject)).length, 1);
     assert.equal((await req('/api/me', { cookie: erin })).data.usage.pageviews, 10_000);
     // Moving to a bigger plan starts a fresh plan month at once.
-    await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'growth', period: 'monthly' } });
+    await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'pro_100k', period: 'monthly' } });
     const up = (await req('/api/me', { cookie: erin })).data;
     assert.equal(up.usage.pageviews, 0); assert.equal(up.usage.limit, 100_000);
     assert.equal((await event('erin.com', 'pageview', { path: '/three' })).status, 202);
@@ -901,40 +903,41 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
   await req('/api/sites?domain=erin.com', { method: 'DELETE', cookie: erin });
 });
 
-test('plans: how many websites each plan allows', async () => {
+test('plans: Pro has unlimited websites, and old plans move to Pro', async () => {
   resetRateLimits();
-  const { db, setPlan } = require('../server');
+  const { db, setPlan, moveOldPlans, planOf } = require('../server');
   const c = (await req('/api/signup', { method: 'POST', body: { email: 'hana@example.com', password: 'plan-password-1' } })).cookie;
   const id = db.prepare("SELECT id FROM users WHERE email = 'hana@example.com'").get().id;
   const add = d => req('/api/sites', { method: 'POST', cookie: c, body: { domain: d } });
-  // Growth: 3 websites. Business: 10.
-  setPlan(id, 'growth', 'monthly');
-  for (const d of ['h1.com', 'h2.com', 'h3.com']) { assert.equal((await add(d)).status, 201); await new Promise(r => setTimeout(r, 2)); }
-  const four = await add('h4.com');
-  assert.equal(four.status, 403); assert.match(four.data.error, /Growth plan allows up to 3 websites/);
-  assert.deepEqual((await req('/api/me', { cookie: c })).data.sites, { used: 3, limit: 3 });
-  setPlan(id, 'business', 'monthly');
-  assert.equal((await add('h4.com')).status, 201);
-  // Down to Starter: only the first site still records; the others are paused, old stats kept.
-  setPlan(id, 'starter', 'monthly'); resetRateLimits();
-  assert.match((await add('h5.com')).data.error, /Starter plan allows 1 website/);
-  assert.equal((await event('h1.com')).status, 202);
-  await event('h2.com');
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM events WHERE domain IN ('h1.com', 'h2.com')").get().n, 1);
-  const s2 = await req('/api/stats?site=h2.com', { cookie: c });
-  assert.equal(s2.status, 200); assert.deepEqual(s2.data.site_paused, { limit: 1, plan: 'Starter plan' });
-  assert.equal((await req('/api/stats?site=h1.com', { cookie: c })).data.site_paused, undefined);
+  setPlan(id, 'pro_10k', 'monthly');
+  for (let i = 1; i <= 12; i++) assert.equal((await add(`h${i}.com`)).status, 201);
+  assert.deepEqual((await req('/api/me', { cookie: c })).data.sites, { used: 12, limit: null });
+  assert.equal((await event('h12.com')).status, 202);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM events WHERE domain = 'h12.com'").get().n, 1);
+  // Starter, Growth and Business customers keep their pageviews and dates, now on Pro.
+  const until = Date.now() + 20 * 864e5;
+  for (const [old, to, pv] of [['starter', 'pro_10k', 10_000], ['growth', 'pro_100k', 100_000], ['business', 'pro_1m', 1_000_000]]) {
+    db.prepare('UPDATE users SET plan = ?, plan_until = ? WHERE id = ?').run(old, until, id);
+    moveOldPlans();
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+    assert.equal(u.plan, to); assert.equal(u.plan_until, until);
+    const pl = planOf(u); assert.equal(pl.limit, pv); assert.equal(pl.sites, null); assert.equal(pl.active, true);
+  }
 });
 
 test('pricing and policy pages', async () => {
   const home = (await req('/home')).data;
   assert.doesNotMatch(home, /id="pricing"/); assert.match(home, /href="\/pricing"/); assert.match(home, /href="\/refund"/); assert.doesNotMatch(home, /\{\{/);
   const pricing = (await req('/pricing')).data;
-  assert.match(pricing, /Growth/); assert.match(pricing, /₹799/); assert.match(pricing, /\$15/);
+  assert.match(pricing, /id="pro"/); assert.match(pricing, /One plan\. <em>Every feature/); assert.doesNotMatch(pricing, /Starter|Growth|Enterprise/);
+  for (const t of ['₹499', '$9', '₹1,499', '$25', '₹5,999', '$99', '₹59,990', 'More than 2,000,000', 'Unlimited websites']) assert.ok(pricing.includes(t), t);
+  const steps = JSON.parse(pricing.match(/data-steps="([^"]+)"/)[1].replaceAll('&quot;', '"'));
+  assert.equal(steps.length, 8); assert.deepEqual(steps[0], [10_000, 499, 9]); assert.deepEqual(steps.at(-1), [2_000_000, 5999, 99]);
+  assert.match(pricing, /type="range" id="pro-pv" min="0" max="8"/);
   assert.doesNotMatch(home, /class="reasons"/); assert.match(home, /href="\/why-switch"/); assert.doesNotMatch(home.split("<header")[1].split("</header>")[0], /changelog/);
   const why = (await req("/why-switch")).data;
   assert.match(why, /Why switch/); assert.equal((why.match(/class="r-n"/g) || []).length, 10); assert.equal((why.match(/role="tabpanel"/g) || []).length, 4); assert.match(why, /aria-current="page"/);
-  assert.match(pricing, /Enterprise/); assert.match(pricing, />Contact us</); assert.match(pricing, /Every plan includes/); assert.match(pricing, /1 website</); assert.match(pricing, /Up to 3 websites/); assert.match(pricing, /Up to 10 websites/);
+  assert.match(pricing, />Contact us</); assert.match(pricing, /Everything in Pro/);
   for (const [p, title] of [['/privacy', 'Privacy Policy'], ['/terms', 'Terms of Service'], ['/refund', 'Cancellation &amp; Refund Policy'],
     ['/delivery', 'Delivery Policy'], ['/contact', 'Contact us']]) {
     const r = await req(p);
@@ -942,13 +945,12 @@ test('pricing and policy pages', async () => {
     assert.ok(!r.data.includes('{{'), p);
   }
   // The marketing pages: each one complete, with the shared nav marking where you are.
-  for (const [p, text] of [['/features', 'Find exactly where you lose people'], ['/ai-visibility', 'OAI-SearchBot'], ['/pricing', 'All plans, <em>side by side'],
+  for (const [p, text] of [['/features', 'Find exactly where you lose people'], ['/ai-visibility', 'OAI-SearchBot'], ['/pricing', 'Every step, <em>side by side'],
     ['/docs', 'data-404'], ['/why-switch', 'One small script'], ['/changelog', "What's new"]]) {
     const r = await req(p);
     assert.equal(r.status, 200, p); assert.ok(r.data.includes(text), p); assert.doesNotMatch(r.data, /\{\{/, p);
     if (p !== '/changelog') assert.ok(r.data.includes(`href="${p}" aria-current="page"`), p); // What's new is only in the footer
   }
-  assert.match((await req('/pricing')).data, /Up to 10 websites/);
   const sitemap = await req('/sitemap.xml');
   assert.match(sitemap.data, /<loc>https:\/\/stats\.example\.com\/ai-visibility<\/loc>/);
   assert.match((await req('/robots.txt')).data, /Sitemap: https:\/\/stats\.example\.com\/sitemap\.xml/);
@@ -958,7 +960,7 @@ test('pricing and policy pages', async () => {
 
 test('plans: pageviews are counted per month from the day the plan started', () => {
   const { planOf } = require('../server');
-  const user = (start, period = 'monthly') => ({ id: 1, email: 'x@example.com', created_at: start - 864e5, plan: 'starter', plan_start: start, plan_until: Date.UTC(2030, 0, 1), plan_period: period });
+  const user = (start, period = 'monthly') => ({ id: 1, email: 'x@example.com', created_at: start - 864e5, plan: 'pro_10k', plan_start: start, plan_until: Date.UTC(2030, 0, 1), plan_period: period });
   const ten = Date.UTC(2026, 11, 10, 9, 30);
   // Bought on 10 December: 10 Dec to 10 Jan, then 10 Jan to 10 Feb.
   assert.deepEqual(planOf(user(ten), Date.UTC(2026, 11, 20)).cycle, { start: ten, end: Date.UTC(2027, 0, 10, 9, 30) });
@@ -1004,9 +1006,9 @@ test('admin portal: only the owner, customers, payments, notes and CSV', async (
   assert.ok(o.customers.find(x => x.email === 'ivy@example.com').last_seen > Date.now() - 60_000);
 
   // A plan with a payment: recorded in the history and in this month's total.
-  assert.equal((await req('/api/admin/plan', { method: 'POST', cookie: own, body: { id: c.id, plan: 'starter', amount: 'abc' } })).status, 400);
-  const set = await req('/api/admin/plan', { method: 'POST', cookie: own, body: { id: c.id, plan: 'starter', period: 'monthly', amount: '299', currency: 'inr', note: 'UPI ref 4521' } });
-  assert.equal(set.status, 200); assert.equal(set.data.customer.plan, 'starter');
+  assert.equal((await req('/api/admin/plan', { method: 'POST', cookie: own, body: { id: c.id, plan: 'pro_10k', amount: 'abc' } })).status, 400);
+  const set = await req('/api/admin/plan', { method: 'POST', cookie: own, body: { id: c.id, plan: 'pro_10k', period: 'monthly', amount: '299', currency: 'inr', note: 'UPI ref 4521' } });
+  assert.equal(set.status, 200); assert.equal(set.data.customer.plan, 'pro_10k');
   assert.equal(set.data.history[0].amount, 299); assert.equal(set.data.history[0].note, 'UPI ref 4521');
   o = (await req('/api/admin/overview', { cookie: own })).data;
   assert.equal(o.summary.collected_month.inr, before + 299); assert.ok(o.summary.paying >= 1);
@@ -1020,6 +1022,6 @@ test('admin portal: only the owner, customers, payments, notes and CSV', async (
   // CSV: one row per customer; cells that a spreadsheet would run as a formula are made plain text.
   const csv = await req('/api/admin/export.csv', { cookie: own });
   assert.equal(csv.status, 200); assert.match(csv.data, /^﻿?email,name,plan/);
-  assert.match(csv.data, /ivy@example\.com,"'=HYPERLINK\(""x""\)",Starter/);
+  assert.match(csv.data, /ivy@example\.com,"'=HYPERLINK\(""x""\)",Pro 10k/);
   assert.equal((await req('/api/admin/export.csv', { cookie: ivy })).status, 404);
 });

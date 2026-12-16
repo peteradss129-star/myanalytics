@@ -29,7 +29,7 @@
 
   // ---------- Tilt and glow on cards, spotlight behind the page ----------
   if (finePointer && !calm) {
-    for (const card of $$('.tile, .plan-card, .steps li, .minis li, .frow-img, .ring-card, .checks article, .reasons li')) {
+    for (const card of $$('.tile, .steps li, .minis li, .frow-img, .ring-card, .checks article, .reasons li')) {
       card.classList.add('fx-glow');
       card.addEventListener('pointermove', e => {
         const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
@@ -112,7 +112,7 @@
     range.addEventListener('input', set); set();
   }
 
-  // ---------- Pricing: monthly/yearly, ₹/$, and "which plan fits me?" ----------
+  // ---------- Pricing: monthly/yearly, ₹/$, and the Pro slider ----------
   const pricing = $('#pricing');
   if (pricing) {
     let cur = localStorage.getItem('cur');
@@ -120,39 +120,47 @@
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
       cur = /^Asia\/(Kolkata|Calcutta)$/.test(tz) ? 'inr' : 'usd';
     }
-    const fit = $('#fit');
     const set = (k, v) => {
       pricing.dataset[k] = v;
       $$(`.price-toggles [data-${k}]`, pricing).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[k] === v)));
-      if (fit) answer();
     };
     $$('.price-toggles button', pricing).forEach(b => b.addEventListener('click', () => {
       if (b.dataset.cur) { set('cur', b.dataset.cur); localStorage.setItem('cur', b.dataset.cur); } else set('per', b.dataset.per);
     }));
-
-    const PV = [1000, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2000000];
-    const cards = $$('.plan-card[data-pv]', pricing), big = $('.plan-card[data-plan=enterprise]', pricing);
-    const pvIn = $('#fit-pv'), sitesIn = $('#fit-sites');
-    function answer() {
-      const pv = PV[Number(pvIn.value)], sites = Number(sitesIn.value);
-      $('#fit-pv-out').textContent = pv >= 2000000 ? '2,000,000+' : pv.toLocaleString('en-US');
-      $('#fit-sites-out').textContent = sites >= 15 ? '15+' : String(sites);
-      const pick = cards.find(c => Number(c.dataset.pv) >= pv && Number(c.dataset.sites) >= sites) || big;
-      [...cards, big].forEach(c => c.classList.toggle('pick', c === pick));
-      const out = $('#fit-answer'); out.textContent = '';
-      const b = document.createElement('b'); b.textContent = pick.dataset.name;
-      if (pick === big) out.append(b, ' fits you best. Tell us what you need and we\'ll send you a price.');
-      else {
-        const c = pricing.dataset.cur, yearly = pricing.dataset.per === 'y', m = Number(pick.dataset[c]);
-        const price = c === 'inr' ? `₹${(yearly ? m * 10 : m).toLocaleString('en-IN')}` : `$${yearly ? m * 10 : m}`;
-        out.append(b, ` fits you best: ${price} ${yearly ? 'a year' : 'a month'}, with room to grow.`);
-      }
-    }
     set('cur', cur); set('per', 'm');
-    if (fit) {
-      fit.hidden = false;
-      pvIn.addEventListener('input', answer); sitesIn.addEventListener('input', answer);
-      answer();
+
+    const pro = $('#pro');
+    if (pro) {
+      const steps = JSON.parse(pro.dataset.steps);   // [pageviews, ₹ a month, $ a month]
+      const range = $('#pro-pv'), cta = $('#pro-cta');
+      const money = (c, n) => c === 'inr' ? `₹${n.toLocaleString('en-IN')}` : `$${n.toLocaleString('en-US')}`;
+      const fmt = n => n.toLocaleString('en-US');
+      const show = () => {
+        const i = Number(range.value), step = steps[i], talk = !step;
+        const pv = talk ? steps[steps.length - 1][0] : step[0];
+        $('#pro-pv-out').textContent = talk ? `${fmt(pv)}+` : fmt(pv);
+        $('#pro-day').textContent = talk ? 'Big traffic, made-to-measure price' : `About ${fmt(Math.round(pv / 30))} a day`;
+        range.setAttribute('aria-valuetext', `${$('#pro-pv-out').textContent} pageviews a month`);
+        range.style.setProperty('--fill', `${(i / Number(range.max)) * 100}%`);
+        $('#pro-price').hidden = $('#pro-eq').hidden = talk; $('#pro-talk').hidden = !talk;
+        if (!talk) {
+          for (const c of ['inr', 'usd']) {
+            const m = step[c === 'inr' ? 1 : 2];
+            $(`#pro-price [data-cur=${c}][data-per=m]`).textContent = money(c, m);
+            $(`#pro-price [data-cur=${c}][data-per=y]`).textContent = money(c, m * 10);
+            $(`#pro-eq [data-cur=${c}]`).textContent = money(c, Math.round(m * 10 / 12));
+          }
+        }
+        cta.href = talk ? pro.dataset.contact : cta.dataset.signup;
+        cta.firstChild.textContent = talk ? 'Contact us ' : cta.dataset.label;
+        pro.classList.toggle('talk', talk);
+        $$('.pro-scale span', pro).forEach((s, k) => s.classList.toggle('on', k === i));
+      };
+      cta.dataset.label = cta.firstChild.textContent;
+      range.hidden = false; $('.pro-scale', pro).hidden = false; pro.classList.add('live');
+      $$('.pro-scale span', pro).forEach((s, k) => s.addEventListener('click', () => { range.value = String(k); show(); }));
+      range.addEventListener('input', show);
+      show();
     }
   }
 

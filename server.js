@@ -221,8 +221,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS plan_log (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at INTEGER NOT NULL, plan TEXT NOT NULL, period TEXT,
   until INTEGER, amount REAL, currency TEXT, note TEXT)`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_plan_log_user ON plan_log(user_id, at)');
-{
+// Starter, Growth and Business became Pro 10k, Pro 100k and Pro 1M: same pageviews, same dates,
+// and no website limit any more. The plan log keeps the old names as they were sold.
+function moveOldPlans() {
+  for (const [old, to] of [['starter', 'pro_10k'], ['growth', 'pro_100k'], ['business', 'pro_1m']])
+    db.prepare('UPDATE users SET plan = ? WHERE plan = ?').run(to, old);
 }
+moveOldPlans();
 {
   // Secret for the read-only shared dashboard link; NULL = not shared.
   const cols = new Set(db.prepare('PRAGMA table_info(sites)').all().map(c => c.name));
@@ -723,7 +728,7 @@ async function handleAddSite(req, res, user) {
   if (siteExists.get(domain)) return json(res, 409, { error: 'This site is already registered.' });
   const pl = planOf(user);
   if (pl.sites != null && userSites(user).length >= pl.sites) {
-    return json(res, 403, { error: `Your ${pl.plan === 'trial' ? 'free trial' : `${pl.name} plan`} allows ${pl.sites === 1 ? '1 website' : `up to ${pl.sites} websites`}. Choose a bigger plan in Settings to add more.`, site_limit: pl.sites });
+    return json(res, 403, { error: `Your ${pl.plan === 'trial' ? 'free trial' : `${pl.name} plan`} allows ${pl.sites === 1 ? '1 website' : `up to ${pl.sites} websites`}. ${pl.plan === 'trial' ? 'Choose Pro in Settings for unlimited websites.' : 'Contact us to add more.'}`, site_limit: pl.sites });
   }
   db.prepare('INSERT INTO sites(domain, user_id, created_at) VALUES (?, ?, ?)').run(domain, user.id, Date.now());
   json(res, 201, { domain });
@@ -745,16 +750,22 @@ function handleDeleteSite(res, user, domain) {
 }
 
 // ---------- Plans and limits ----------
-// Pageviews a month across all of an account's sites. Prices: [monthly, yearly]; yearly = 10 months.
-const PLANS = {
-  starter: { name: 'Starter', pageviews: 10_000, sites: 1, inr: [299, 2990], usd: [6, 60] },
-  growth: { name: 'Growth', pageviews: 100_000, sites: 3, inr: [799, 7990], usd: [15, 150] },
-  business: { name: 'Business', pageviews: 1_000_000, sites: 10, inr: [2499, 24990], usd: [49, 490] },
-};
+// One plan, Pro, with every feature and as many websites as you like, priced by pageviews a month
+// across all of an account's sites. Each step: [pageviews, ₹ a month, $ a month]; yearly = 10 months.
+// Above the last step: "Contact us".
+const PRO_STEPS = [
+  [10_000, 499, 9], [25_000, 799, 14], [50_000, 1099, 19], [100_000, 1499, 25],
+  [250_000, 1999, 34], [500_000, 2999, 49], [1_000_000, 4199, 69], [2_000_000, 5999, 99],
+];
+const pvShort = n => n >= 1e6 ? `${n / 1e6}M` : `${n / 1000}k`;
+const PLANS = Object.fromEntries(PRO_STEPS.map(([pv, inr, usd]) => [`pro_${pvShort(pv).toLowerCase()}`,
+  { name: `Pro ${pvShort(pv)}`, pageviews: pv, sites: null, inr: [inr, inr * 10], usd: [usd, usd * 10] }]));
 const PLAN_LIST = Object.entries(PLANS).map(([key, p]) => ({ key, ...p }));
+// Plans sold before Pro, still named in the plan log.
+const OLD_PLAN_NAMES = { starter: 'Starter', growth: 'Growth', business: 'Business' };
+const planName = key => (PLANS[key] || {}).name || OLD_PLAN_NAMES[key] || key;
 const TRIAL_PAGEVIEWS = Math.max(100, Math.floor(Number(process.env.TRIAL_PAGEVIEWS || 10_000)));
 const TRIAL_SITES = Math.max(1, Math.floor(Number(process.env.TRIAL_SITES || 1)));
-const sitesText = n => n === 1 ? '1 website' : `Up to ${n} websites`;
 // Pageviews are counted per plan month: from the day the plan started, to the same day next month
 // (bought on the 10th: 10 Dec to 10 Jan, 10 Jan to 10 Feb...). A trial is counted as a whole.
 // Days past a month's end are clamped: bought on 31 January, the next month starts on 28 February.
@@ -784,7 +795,7 @@ function planOf(user, now = Date.now()) {
   }
   const trialEnds = user.created_at + TRIAL_DAYS * DAY;
   if (!user.plan && now < trialEnds) return { plan: 'trial', name: 'Free trial', active: true, limit: TRIAL_PAGEVIEWS, sites: TRIAL_SITES, until: trialEnds, cycle: { start: user.created_at, end: trialEnds } };
-  if (user.plan) return { plan: 'expired', name: `${(PLANS[user.plan] || {}).name || 'Plan'} (expired)`, active: false, limit: null, until: user.plan_until, reason: 'expired' };
+  if (user.plan) return { plan: 'expired', name: `${planName(user.plan)} (expired)`, active: false, limit: null, until: user.plan_until, reason: 'expired' };
   return { plan: 'trial_ended', name: 'Trial ended', active: false, limit: null, until: trialEnds, reason: 'trial_ended' };
 }
 
@@ -865,7 +876,7 @@ async function usageEmail(user, pl, pct, now) {
     : pct >= 100
     ? [`⛔ Tracking paused: you've used all ${fmtInt(pl.limit)} pageviews for this month`,
       `Your ${pl.name} plan includes ${fmtInt(pl.limit)} pageviews a month across all your sites. New visits are not being recorded until ${fmtDay(pl.cycle.end)}, when your next month starts.`,
-      'Move to a bigger plan to start tracking again right away.']
+      'Move up a step of Pro to start tracking again right away.']
     : [`⚠️ You've used 80% of this month's pageviews`,
       `${fmtInt(used)} of ${fmtInt(pl.limit)} pageviews on your ${pl.name} plan, counted since ${fmtDay(pl.cycle.start)}. When the limit is reached, new visits stop being recorded until ${fmtDay(pl.cycle.end)}.`];
   await notifyUser(user, lines[0].replace(/^\S+ /, ''), lines, link, 'See plans');
@@ -881,7 +892,7 @@ async function checkPlanReminders(now = Date.now()) {
     let note, lines;
     if (pl.plan === 'trial' && pl.until - now <= 3 * DAY) {
       note = 'trial-3d';
-      lines = [`Your free trial ends on ${fmtDay(pl.until)}`, 'Choose a plan to keep your dashboard and keep tracking visitors. Plans start at ₹299 / $6 a month.'];
+      lines = [`Your free trial ends on ${fmtDay(pl.until)}`, `Choose a plan to keep your dashboard and keep tracking visitors. Pro starts at ${money('inr', PLAN_LIST[0].inr[0])} / ${money('usd', PLAN_LIST[0].usd[0])} a month, with every feature and unlimited websites.`];
     } else if (pl.plan === 'trial_ended') {
       note = 'trial-end';
       lines = ['Your free trial has ended', 'Your dashboard is locked and new visits are no longer recorded. Choose a plan to pick up where you left off: your data so far is kept.'];
@@ -974,7 +985,8 @@ function adminOverview(now = Date.now()) {
     signups, customers, plans: PLAN_LIST,
   };
 }
-const adminHistory = userId => db.prepare('SELECT at, plan, period, until, amount, currency, note FROM plan_log WHERE user_id = ? ORDER BY at DESC, id DESC').all(userId);
+const adminHistory = userId => db.prepare('SELECT at, plan, period, until, amount, currency, note FROM plan_log WHERE user_id = ? ORDER BY at DESC, id DESC').all(userId)
+  .map(h => ({ ...h, name: h.plan === 'none' ? null : planName(h.plan) }));
 const csvCell = v => { const t = v == null ? '' : String(v); return /[",\n\r]|^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""')}"` : t; };
 function adminCsv(now = Date.now()) {
   const day = ms => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
@@ -1823,51 +1835,63 @@ const settingsHtml = page('settings.html');
 const adminHtml = page('admin.html');
 const footerHtml = page('footer.html');
 const money = (cur, n) => (cur === 'inr' ? '₹' : '$') + Number(n).toLocaleString(cur === 'inr' ? 'en-IN' : 'en-US');
-const planCards = PLAN_LIST.map(p => {
+// The Pro card: a slider over the steps in PRO_STEPS, then "Contact us". Without JavaScript it shows
+// the first step, and the table under it lists every step.
+const contactHref = subject => LINKS.support ? `mailto:${escapeHtml(LINKS.support)}?subject=${encodeURIComponent(subject)}` : '/contact';
+const proCard = (() => {
+  const p = PLAN_LIST[0];
   const price = ['inr', 'usd'].map(c => [['m', p[c][0]], ['y', p[c][1]]].map(([per, v]) =>
     `<span data-cur="${c}" data-per="${per}">${money(c, v)}</span>`).join('')).join('');
-  const monthly = ['inr', 'usd'].map(c => `<span data-cur="${c}">${money(c, Math.round(p[c][1] / 12))}</span>`).join('');
-  const hot = p.key === 'growth';
-  return `<div class="plan-card${hot ? ' hot' : ''}" data-plan="${p.key}" data-pv="${p.pageviews}" data-sites="${p.sites}" data-name="${p.name}" data-inr="${p.inr[0]}" data-usd="${p.usd[0]}" data-reveal>${hot ? '<span class="plan-badge">Most popular</span>' : ''}
-      <h3>${p.name}</h3>
-      <p class="plan-pv"><b>${p.pageviews.toLocaleString('en-US')}</b> pageviews / month</p>
-      <p class="plan-price">${price}<small data-per="m">/month</small><small data-per="y">/year</small></p>
-      <p class="plan-eq"><span data-per="m">Billed monthly. Cancel anytime.</span><span data-per="y">${monthly} a month, billed yearly</span></p>
-      <ul class="plan-ticks">
-        <li>${sitesText(p.sites)}</li>
-        <li>Every feature below, nothing locked</li>
-        <li>Email support</li>
-        <li>{{TRIAL_DAYS}}-day free trial, no card</li>
+  const eq = ['inr', 'usd'].map(c => `<span data-cur="${c}">${money(c, Math.round(p[c][1] / 12))}</span>`).join('');
+  const steps = escapeHtml(JSON.stringify(PLAN_LIST.map(x => [x.pageviews, x.inr[0], x.usd[0]])));
+  const scale = [...PLAN_LIST.map(x => pvShort(x.pageviews)), `${pvShort(PLAN_LIST.at(-1).pageviews)}+`].map(t => `<span>${t}</span>`).join('');
+  const big = PLAN_LIST.at(-1).pageviews.toLocaleString('en-US');
+  return `<div class="pro" id="pro" data-steps="${steps}" data-contact="${contactHref('Pro plan for more than ' + big + ' pageviews')}" data-reveal>
+      <div class="pro-head">
+        <span class="pro-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div>
+          <h3>Pro</h3>
+          <p>One plan with every feature and as many websites as you like. Just pick your traffic.</p>
+        </div>
+      </div>
+      <div class="pro-dial">
+        <div class="pro-read">
+          <div class="pro-pv">
+            <label for="pro-pv">Pageviews a month</label>
+            <output id="pro-pv-out" for="pro-pv">${p.pageviews.toLocaleString('en-US')}</output>
+            <small id="pro-day">About ${Math.round(p.pageviews / 30).toLocaleString('en-US')} a day</small>
+          </div>
+          <div class="pro-cost" aria-live="polite">
+            <p class="pro-price" id="pro-price">${price}<small data-per="m">/month</small><small data-per="y">/year</small></p>
+            <p class="pro-eq" id="pro-eq"><span data-per="m">Billed monthly. Cancel anytime.</span><span data-per="y">${eq} a month, billed yearly</span></p>
+            <p class="pro-talk" id="pro-talk" hidden><b>Let's talk</b><span>A price made for your traffic.</span></p>
+          </div>
+        </div>
+        <input type="range" id="pro-pv" min="0" max="${PLAN_LIST.length}" step="1" value="0" hidden>
+        <div class="pro-scale" aria-hidden="true" hidden>${scale}</div>
+      </div>
+      <ul class="pro-ticks">
+        <li>Unlimited websites</li>
+        <li>Every feature, nothing locked</li>
+        <li>Live visitors, goals &amp; funnels</li>
+        <li>AI visibility</li>
+        <li>Site down &amp; SSL alerts</li>
+        <li>Real-user speed &amp; rage clicks</li>
+        <li>QR codes &amp; short links</li>
+        <li>Alerts by e-mail &amp; Telegram</li>
       </ul>
-      <a class="btn ${hot ? 'btn-primary' : 'btn-ghost'}" href="/signup">Start free trial</a>
+      <a class="btn btn-primary btn-lg pro-cta" id="pro-cta" href="/signup" data-signup="/signup">Start your {{TRIAL_DAYS}}-day free trial <span aria-hidden="true">→</span></a>
+      <p class="pro-fine" id="pro-fine">No card needed. Above ${big} pageviews a month? <a href="${contactHref('Pro plan for more than ' + big + ' pageviews')}">Contact us</a>.</p>
     </div>`;
-}).join('\n    ') + `
-    <div class="plan-card plan-big" data-plan="enterprise" data-name="Enterprise" data-reveal>
-      <h3>Enterprise</h3>
-      <p class="plan-pv"><b>1M+</b> pageviews / month</p>
-      <p class="plan-price">Custom</p>
-      <p class="plan-eq">A price made for your traffic.</p>
-      <ul class="plan-ticks">
-        <li>As many websites as you need</li>
-        <li>Every feature below, nothing locked</li>
-        <li>Priority support</li>
-        <li>Yearly billing by invoice</li>
-      </ul>
-      <a class="btn btn-ghost" href="${LINKS.support ? `mailto:${escapeHtml(LINKS.support)}?subject=${encodeURIComponent('Enterprise plan')}` : '/contact'}">Contact us</a>
-    </div>`;
+})();
 const YEAR = String(new Date().getFullYear());
 // Marketing pages share one nav (the current page is marked) and footer.
 const navPart = page('nav.html');
 const navHtml = path => navPart.replaceAll(`href="${path}">`, `href="${path}" aria-current="page">`);
-const pricingBlock = more => page('pricing-block.html').replace('{{PLAN_CARDS}}', planCards).replace('{{PRICING_MORE}}', more);
-const planTable = `<table><thead><tr><th></th>${PLAN_LIST.map(p => `<th>${p.name}</th>`).join('')}<th>Enterprise</th></tr></thead><tbody>
-  <tr><th>Pageviews a month</th>${PLAN_LIST.map(p => `<td>${p.pageviews.toLocaleString('en-US')}</td>`).join('')}<td>1M+</td></tr>
-  <tr><th>Websites</th>${PLAN_LIST.map(p => `<td>${p.sites === 1 ? '1' : `Up to ${p.sites}`}</td>`).join('')}<td>As many as you need</td></tr>
-  <tr><th>Monthly</th>${PLAN_LIST.map(p => `<td>${money('inr', p.inr[0])} / ${money('usd', p.usd[0])}</td>`).join('')}<td>Custom</td></tr>
-  <tr><th>Yearly</th>${PLAN_LIST.map(p => `<td>${money('inr', p.inr[1])} / ${money('usd', p.usd[1])}</td>`).join('')}<td>Custom</td></tr>
-  <tr><th>Every feature</th>${PLAN_LIST.map(() => '<td>✓</td>').join('')}<td>✓</td></tr>
-  <tr><th>Support</th>${PLAN_LIST.map(() => '<td>E-mail</td>').join('')}<td>Priority</td></tr>
-  <tr><th>Billing</th>${PLAN_LIST.map(() => '<td>Monthly or yearly</td>').join('')}<td>Yearly, by invoice</td></tr>
+const pricingBlock = page('pricing-block.html').replace('{{PRO_CARD}}', proCard);
+const planTable = `<table><thead><tr><th>Pageviews a month</th><th>Monthly</th><th>Yearly <small>(2 months free)</small></th></tr></thead><tbody>
+${PLAN_LIST.map(p => `  <tr><th>${p.pageviews.toLocaleString('en-US')}</th><td>${money('inr', p.inr[0])} / ${money('usd', p.usd[0])}</td><td>${money('inr', p.inr[1])} / ${money('usd', p.usd[1])}</td></tr>`).join('\n')}
+  <tr><th>More than ${PLAN_LIST.at(-1).pageviews.toLocaleString('en-US')}</th><td colspan="2"><a href="${contactHref('Pro plan for more than ' + PLAN_LIST.at(-1).pageviews.toLocaleString('en-US') + ' pageviews')}">Contact us</a></td></tr>
 </tbody></table>`;
 const AI_PURPOSE_TEXT = { live: 'Opens a page to answer someone right now', search: 'Reads pages for AI search answers', training: 'Collects pages to train AI models' };
 const aiAgentRows = monitor.AI_AGENTS.map(([token, company, purpose]) =>
@@ -1884,7 +1908,7 @@ const SITE_PAGES = {
   '/changelog': ['changelog.html', `What's new · ${APP_NAME}`, `New features and improvements to ${APP_NAME}.`],
 };
 const siteHtml = Object.fromEntries(Object.entries(SITE_PAGES).map(([path, [file, title, desc, cls = '']]) => {
-  const body = page(`pages/${file}`).replace('{{PRICING}}', pricingBlock('')).replace('{{PLAN_TABLE}}', planTable).replace('{{AI_AGENTS}}', aiAgentRows);
+  const body = page(`pages/${file}`).replace('{{PRICING}}', pricingBlock).replace('{{PLAN_TABLE}}', planTable).replace('{{AI_AGENTS}}', aiAgentRows);
   return [path, fillCommon(page('site.html').replace('{{BODY}}', body), path).replaceAll('{{TITLE}}', escapeHtml(title))
     .replaceAll('{{DESC}}', escapeHtml(desc)).replaceAll('{{PATH}}', path).replace('{{BODY_CLASS}}', cls)];
 }));
@@ -2199,4 +2223,4 @@ if (require.main === module) {
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, installCheck, checkSetupReminders, checkPlanReminders, planOf, setPlan, PLANS, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => { attempts.clear(); usageCache.clear(); gateCache.clear(); } };
+module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, installCheck, checkSetupReminders, checkPlanReminders, planOf, setPlan, PLANS, moveOldPlans, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => { attempts.clear(); usageCache.clear(); gateCache.clear(); } };

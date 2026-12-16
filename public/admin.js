@@ -47,7 +47,7 @@
   // ---------- Totals ----------
   function tiles() {
     const s = data.summary, box = $('tiles'); box.textContent = '';
-    const byPlan = data.plans.map(p => `${p.name} ${s.by_plan[p.key] || 0}`).join(' · ');
+    const byPlan = data.plans.filter(p => s.by_plan[p.key]).map(p => `${p.name} ${s.by_plan[p.key]}`).join(' · ') || 'No paid plans yet';
     const collected = [s.collected_month.inr ? money('inr', s.collected_month.inr) : null, s.collected_month.usd ? money('usd', s.collected_month.usd) : null]
       .filter(Boolean).join(' + ') || money('inr', 0);
     const list = [
@@ -180,9 +180,9 @@
     }
 
     const key = $('d-plan-key'); key.textContent = '';
-    for (const p of data.plans) { const o = el('option', null, p.name); o.value = p.key; key.appendChild(o); }
+    for (const p of data.plans) { const o = el('option', null, `${p.name} · ${fmtInt(p.pageviews)} pageviews · ${money('inr', p.inr[0])} / ${money('usd', p.usd[0])} a month`); o.value = p.key; key.appendChild(o); }
     const none = el('option', null, 'Remove plan'); none.value = 'none'; key.appendChild(none);
-    key.value = data.plans.some(p => p.key === c.plan) ? c.plan : 'starter';
+    key.value = data.plans.some(p => p.key === c.plan) ? c.plan : data.plans[0].key;
     $('d-period').value = c.period || 'monthly';
     $('d-amount').value = ''; $('d-note').value = ''; say('d-plan-msg', '');
     $('d-note-text').value = c.note || ''; say('d-notes-msg', '');
@@ -191,7 +191,7 @@
     if (!history.length) hist.append(el('li', 'muted', 'Nothing yet. Plans you give here are listed with the payment you record.'));
     for (const h of history) {
       const li = el('li');
-      const name = h.plan === 'none' ? 'Plan removed' : `${(data.plans.find(p => p.key === h.plan) || { name: h.plan }).name}, ${h.period === 'yearly' ? '1 year' : '1 month'}`;
+      const name = h.plan === 'none' ? 'Plan removed' : `${h.name || h.plan}, ${h.period === 'yearly' ? '1 year' : '1 month'}`;
       li.append(el('b', null, name));
       if (h.amount) li.append(el('span', 'paid', money(h.currency, h.amount)));
       li.append(el('span', 'muted', fmtDate(h.at) + (h.until ? ` · until ${fmtDate(h.until)}` : '')));

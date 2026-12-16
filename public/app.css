@@ -711,6 +711,23 @@ a.btn-link.big { padding: 12px 26px; font-size: 16px; }
 .plan-opt .btn-like.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .plan-opt .btn-like[aria-disabled=true] { opacity: .5; pointer-events: none; }
 @media (max-width: 640px) { .plan-opts { grid-template-columns: 1fr; } }
+.plan-opts:has(.pro-opt) { grid-template-columns: 1fr; }
+.pro-opt { padding: 18px 18px 16px; }
+.pro-opt .opt-tag[hidden] { display: none; }
+.opt-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.opt-top > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.pro-opt .opt-price { margin: 0; }
+.opt-range { --fill: 0%; width: 100%; height: 26px; margin: 14px 0 2px; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; }
+.opt-range::-webkit-slider-runnable-track { height: 8px; border-radius: 999px; background: linear-gradient(90deg, var(--accent) var(--fill), var(--line) var(--fill)); }
+.opt-range::-moz-range-track { height: 8px; border-radius: 999px; background: linear-gradient(90deg, var(--accent) var(--fill), var(--line) var(--fill)); }
+.opt-range::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -7px; border-radius: 50%; background: var(--card); border: 3px solid var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.opt-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--card); border: 3px solid var(--accent); }
+.opt-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 999px; }
+.opt-scale { display: flex; justify-content: space-between; padding: 0 11px 8px; font-size: 11.5px; color: var(--muted); }
+.opt-scale span { width: 0; display: flex; justify-content: center; white-space: nowrap; }
+.opt-scale span.on { color: var(--accent); font-weight: 750; }
+.opt-more { margin: 2px 0 0; }
+@media (max-width: 640px) { .opt-scale span:nth-child(even) { visibility: hidden; } }
 
 /* Settings: admin customer list */
 .small-h { font-size: 13px; font-weight: 500; margin-left: 6px; }

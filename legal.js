@@ -15,8 +15,9 @@ function legalPages({ app, base, trialDays, plans, trialPageviews, trialSites = 
   const mail = email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : 'the contact details on our <a href="/contact">contact page</a>';
   const courts = city ? `the courts of ${city}, India` : 'the courts of India';
   const fmt = n => Number(n).toLocaleString('en-US');
-  const planRows = plans.map(p => `<tr><td>${esc(p.name)}</td><td>${fmt(p.pageviews)}</td><td>${p.sites === 1 ? '1' : `Up to ${p.sites}`}</td><td>₹${fmt(p.inr[0])} / $${p.usd[0]}</td><td>₹${fmt(p.inr[1])} / $${p.usd[1]}</td></tr>`).join('');
-  const planTable = `<table><thead><tr><th>Plan</th><th>Pageviews a month</th><th>Websites</th><th>Monthly</th><th>Yearly</th></tr></thead><tbody>${planRows}</tbody></table>`;
+  const planRows = plans.map(p => `<tr><td>${esc(p.name)}</td><td>${fmt(p.pageviews)}</td><td>₹${fmt(p.inr[0])} / $${p.usd[0]}</td><td>₹${fmt(p.inr[1])} / $${p.usd[1]}</td></tr>`).join('');
+  const planTable = `<table><thead><tr><th>Plan</th><th>Pageviews a month</th><th>Monthly</th><th>Yearly</th></tr></thead><tbody>${planRows}</tbody></table>`;
+  const top = fmt(plans[plans.length - 1].pageviews);
 
   const pages = {
     privacy: ['Privacy Policy', `
@@ -87,13 +88,12 @@ function legalPages({ app, base, trialDays, plans, trialPageviews, trialSites = 
 <p>New accounts get a ${trialDays}-day free trial with every feature, up to ${fmt(trialPageviews)} pageviews in total and ${trialSites === 1 ? '1 website' : `up to ${trialSites} websites`}, without a card. When the trial ends without a plan, the dashboard is locked and new visits are no longer recorded. Your existing data is kept, and everything comes back when you choose a plan.</p>
 
 <h2>4. Plans, limits and payment</h2>
-<p>Plans are priced by pageviews per month, counted across all websites in your account from the day your plan started (for example from the 10th of one month to the 10th of the next), and by how many websites you can add:</p>
+<p>There is one paid plan, Pro, with every feature and no limit on the number of websites. It comes in steps priced by pageviews per month, counted across all websites in your account from the day your plan started (for example from the 10th of one month to the 10th of the next):</p>
 ${planTable}
 <ul>
 <li>Prices are in Indian rupees for customers in India and in US dollars elsewhere. Taxes such as GST are added where they apply.</li>
-<li>Plans are paid in advance for one month or one year. A yearly plan costs the same as 10 months. Larger plans with more pageviews or websites are available on request.</li>
-<li>When a month's pageviews reach your plan's limit, <b>new visits stop being recorded</b> until your next plan month starts or you move to a bigger plan. We e-mail you at 80% and 100% of the limit.</li>
-<li>If your account has more websites than your plan allows (for example after moving to a smaller plan), the websites added most recently stop recording new visits until you remove some or move to a bigger plan. Their past statistics are kept.</li>
+<li>Plans are paid in advance for one month or one year. A yearly plan costs the same as 10 months. Plans for more than ${top} pageviews a month are available on request.</li>
+<li>When a month's pageviews reach your plan's limit, <b>new visits stop being recorded</b> until your next plan month starts or you move up a step. We e-mail you at 80% and 100% of the limit.</li>
 <li>When a paid period ends without renewal, the dashboard is locked and new visits are no longer recorded, as at the end of the trial.</li>
 <li>We may change prices for future periods. We will tell you at least 30 days before a change affects you.</li>
 </ul>
@@ -152,7 +152,7 @@ ${planTable}
 <p>Approved refunds go back to the original payment method (card, UPI, net banking or wallet) through our payment partner within <b>5–7 business days</b>. Your bank may take a few more days to show it.</p>
 
 <h2>Changing plans</h2>
-<p>You can move to a bigger plan at any time; the change applies straight away. Moving to a smaller plan applies from your next billing period.</p>
+<p>You can move up a step at any time; the change applies straight away. Moving down a step applies from your next billing period.</p>
 
 <h2>Contact</h2>
 <p>For cancellations and refunds write to ${mail}${phone ? ` or call ${esc(phone)}` : ''}. We reply within 2 business days.</p>`],

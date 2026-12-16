@@ -2,21 +2,8 @@
   <section class="section pricing" id="pricing" data-cur="usd" data-per="m">
     <div class="section-head" data-reveal>
       <span class="kicker">Pricing</span>
-      <h2>Pay for your traffic, <em>not for features.</em></h2>
-      <p>Every plan has every feature. Pick by your traffic and how many websites you run. Start with {{TRIAL_DAYS}} days free, no card needed.</p>
-    </div>
-    <div class="fit" id="fit" hidden>
-      <div class="fit-q">
-        <div class="fit-row"><label for="fit-pv">Pageviews a month</label><output id="fit-pv-out" for="fit-pv">25,000</output></div>
-        <input type="range" id="fit-pv" min="0" max="9" step="1" value="3">
-        <div class="fit-scale" aria-hidden="true"><span>1k</span><span>10k</span><span>100k</span><span>1M</span><span>2M+</span></div>
-      </div>
-      <div class="fit-q">
-        <div class="fit-row"><label for="fit-sites">Websites</label><output id="fit-sites-out" for="fit-sites">2</output></div>
-        <input type="range" id="fit-sites" min="1" max="15" step="1" value="2">
-        <div class="fit-scale" aria-hidden="true"><span>1</span><span>5</span><span>10</span><span>15+</span></div>
-      </div>
-      <p class="fit-answer" id="fit-answer" aria-live="polite"></p>
+      <h2>One plan. <em>Every feature.</em></h2>
+      <p>No tiers to compare and nothing locked. Slide to your traffic and see your price. Start with {{TRIAL_DAYS}} days free, no card needed.</p>
     </div>
     <div class="price-toggles">
       <div class="seg" role="group" aria-label="Billing period">
@@ -28,10 +15,9 @@
         <button type="button" data-cur="usd" aria-pressed="true">$ USD</button>
       </div>
     </div>
-    <div class="plans">{{PLAN_CARDS}}</div>
-{{PRICING_MORE}}
+    {{PRO_CARD}}
     <div class="plan-every">
-      <h3>Every plan includes</h3>
+      <h3>Everything in Pro</h3>
       <div class="every-grid">
         <div><h4>Your traffic</h4><ul class="ticks">
           <li>Live visitors &amp; realtime counter</li>
