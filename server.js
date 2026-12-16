@@ -1892,21 +1892,53 @@ const pricingBlock = page('pricing-block.html').replace('{{PRO_CARD}}', proCard)
 const AI_PURPOSE_TEXT = { live: 'Opens a page to answer someone right now', search: 'Reads pages for AI search answers', training: 'Collects pages to train AI models' };
 const aiAgentRows = monitor.AI_AGENTS.map(([token, company, purpose]) =>
   `<tr><td><code>${escapeHtml(token)}</code></td><td>${escapeHtml(company)}</td><td><span class="purpose ${purpose}">${AI_PURPOSE_TEXT[purpose]}</span></td></tr>`).join('');
-const fillCommon = (html, path) => html.replace('{{NAV}}', navHtml(path)).replace('{{FOOTER}}', footerHtml)
+// ---------- Search engines and link previews ----------
+// Tags every public page shares: the preview picture for WhatsApp, LinkedIn, X and others, and the icons.
+const seoCommon = [
+  `<meta property="og:site_name" content="${escapeHtml(APP_NAME)}">`,
+  `<meta property="og:image" content="${escapeHtml(BASE_URL)}/img/og.png">`,
+  '<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">',
+  '<meta property="og:image:alt" content="Know your visitors. Not their secrets. Cookie-free website analytics.">',
+  '<meta name="twitter:card" content="summary_large_image">',
+  '<link rel="icon" href="/favicon.ico" sizes="48x48">', '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+].join('\n');
+// Structured data (JSON-LD) so search engines know what the product is and what it costs. It is data, not
+// a script, so the CSP does not block it; "<" is escaped so no text can close the tag.
+const ldJson = obj => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
+const stripTags = h => h.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+// The questions and answers of a page's FAQ (<details><summary>Q</summary><p>A</p>).
+const faqLd = html => {
+  const qa = [...html.matchAll(/<summary>([\s\S]*?)<\/summary>\s*<p>([\s\S]*?)<\/p>/g)]
+    .map(([, q, a]) => [stripTags(q), stripTags(a).replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS))]);
+  return qa.length ? ldJson({ '@context': 'https://schema.org', '@type': 'FAQPage',
+    mainEntity: qa.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) }) : '';
+};
+const productLd = ldJson({
+  '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: APP_NAME, url: `${BASE_URL}/`,
+  applicationCategory: 'BusinessApplication', operatingSystem: 'Web',
+  description: 'Cookie-free website analytics with AI visibility, site health alerts, real-user speed, rage clicks and QR codes.',
+  image: `${BASE_URL}/img/og.png`,
+  offers: ['usd', 'inr'].map(c => ({ '@type': 'AggregateOffer', priceCurrency: c.toUpperCase(), offerCount: PLAN_LIST.length,
+    lowPrice: PLAN_LIST[0][c][0], highPrice: PLAN_LIST.at(-1)[c][0], url: `${BASE_URL}/pricing` })),
+});
+const websiteLd = ldJson({ '@context': 'https://schema.org', '@type': 'WebSite', name: APP_NAME, url: `${BASE_URL}/` });
+const fillCommon = (html, path) => html.replace('{{NAV}}', navHtml(path)).replace('{{FOOTER}}', footerHtml).replace('{{SEO}}', seoCommon)
   .replaceAll('{{TRIAL_DAYS}}', String(TRIAL_DAYS)).replaceAll('{{BASE_URL}}', escapeHtml(BASE_URL)).replaceAll('{{YEAR}}', YEAR);
-const landingHtml = fillCommon(page('landing.html'), '/home');
+const landingHtml = fillCommon(page('landing.html').replace('{{LD}}', websiteLd + productLd + faqLd(page('landing.html'))), '/home');
 const SITE_PAGES = {
   '/features': ['features.html', `Features · ${APP_NAME}`, 'Traffic, sources, maps, goals and funnels, plus AI visibility, site health, real-user speed, rage clicks and QR codes. Every feature on every plan.'],
   '/ai-visibility': ['ai-visibility.html', `AI visibility: see what ChatGPT reads · ${APP_NAME}`, 'See which AI crawlers read your website, which pages ChatGPT, Claude and Perplexity open to answer people, and how many visitors AI sends you.', 'ai-page'],
-  '/pricing': ['pricing.html', `Pricing · ${APP_NAME}`, 'Simple pricing by pageviews and websites. Every feature on every plan, in rupees or dollars. Free trial, no card needed.'],
+  '/pricing': ['pricing.html', `Pricing · ${APP_NAME}`, `One plan, Pro, with every feature and unlimited websites, priced by pageviews from $${PLAN_LIST[0].usd[0]} or ₹${PLAN_LIST[0].inr[0]} a month. ${TRIAL_DAYS}-day free trial, no card needed.`],
   '/docs': ['docs.html', `Docs: setup guides · ${APP_NAME}`, `Add ${APP_NAME} to WordPress, Shopify, Wix, Webflow, Blogger, Squarespace or any HTML site, and track goals and events.`, 'docs-page'],
   '/why-switch': ['why-switch.html', `Why switch to ${APP_NAME}`, `Analytics, uptime alerts, real-user speed, rage clicks, AI visibility and QR codes in one small script. Ten reasons people switch to ${APP_NAME}.`],
   '/changelog': ['changelog.html', `What's new · ${APP_NAME}`, `New features and improvements to ${APP_NAME}.`],
 };
 const siteHtml = Object.fromEntries(Object.entries(SITE_PAGES).map(([path, [file, title, desc, cls = '']]) => {
   const body = page(`pages/${file}`).replace('{{PRICING}}', pricingBlock).replace('{{AI_AGENTS}}', aiAgentRows);
+  const ld = (path === '/pricing' ? productLd : '') + faqLd(body);
   return [path, fillCommon(page('site.html').replace('{{BODY}}', body), path).replaceAll('{{TITLE}}', escapeHtml(title))
-    .replaceAll('{{DESC}}', escapeHtml(desc)).replaceAll('{{PATH}}', path).replace('{{BODY_CLASS}}', cls)];
+    .replaceAll('{{DESC}}', escapeHtml(desc)).replaceAll('{{PATH}}', path).replace('{{BODY_CLASS}}', cls).replace('{{LD}}', ld)];
 }));
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${
   ['/', ...Object.keys(SITE_PAGES), '/privacy', '/terms', '/refund', '/delivery', '/contact'].map(p => `  <url><loc>${escapeHtml(BASE_URL + p)}</loc></url>`).join('\n')}\n</urlset>\n`;
@@ -1916,7 +1948,7 @@ const LEGAL = legalPages({ app: APP_NAME, base: BASE_URL, trialDays: TRIAL_DAYS,
 if (LEGAL.missing.length) console.warn(`[legal] Set ${LEGAL.missing.join(', ')} in .env: payment providers check the policy and contact pages.`);
 const LEGAL_TABS = [['privacy', 'Privacy'], ['terms', 'Terms'], ['refund', 'Refunds'], ['delivery', 'Delivery'], ['contact', 'Contact']];
 const legalHtml = Object.fromEntries(Object.entries(LEGAL.pages).map(([k, [title, body]]) => [`/${k}`,
-  fillCommon(page('legal.html'), `/${k}`).replaceAll('{{TITLE}}', escapeHtml(title)).replace('{{UPDATED}}', LEGAL.updated)
+  fillCommon(page('legal.html'), `/${k}`).replaceAll('{{TITLE}}', escapeHtml(title)).replaceAll('{{PATH}}', `/${k}`).replace('{{UPDATED}}', LEGAL.updated)
     .replace('{{TABS}}', LEGAL_TABS.map(([t, n]) => `<a href="/${t}"${t === k ? ' aria-current="page"' : ''}>${n}</a>`).join(''))
     .replace('{{BODY}}', body).replaceAll('{{YEAR}}', String(new Date().getFullYear()))]));
 const ASSETS = {
@@ -1935,7 +1967,10 @@ const ASSETS = {
 };
 // Landing page screenshots (public/img), cached by browsers for a day.
 const IMAGES = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'public', 'img'))
-  .filter(f => /^[\w-]+\.webp$/.test(f)).map(f => [`/img/${f}`, pub(`img/${f}`)]));
+  .filter(f => /^[\w-]+\.(webp|png)$/.test(f)).map(f => [`/img/${f}`, [pub(`img/${f}`), f.endsWith('.png') ? 'image/png' : 'image/webp']]));
+// Browsers and tools that ask for /favicon.ico or /apple-touch-icon.png get the PNG icons.
+IMAGES['/favicon.ico'] = IMAGES['/img/favicon-48.png'];
+IMAGES['/apple-touch-icon.png'] = IMAGES['/img/apple-touch-icon.png'];
 const HTML = 'text/html; charset=utf-8';
 
 const server = http.createServer(async (req, res) => {
@@ -1966,7 +2001,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (ASSETS[p]) return send(res, 200, ASSETS[p][0], ASSETS[p][1], SECURITY_HEADERS);
-    if (IMAGES[p]) return send(res, 200, IMAGES[p], 'image/webp', { ...SECURITY_HEADERS, 'Cache-Control': 'public, max-age=86400' });
+    if (IMAGES[p]) return send(res, 200, IMAGES[p][0], IMAGES[p][1], { ...SECURITY_HEADERS, 'Cache-Control': 'public, max-age=86400' });
 
     // Read-only shared dashboards: no login, the secret in the link picks the site.
     if (p.startsWith('/share/')) {

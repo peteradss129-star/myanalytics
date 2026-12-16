@@ -951,6 +951,25 @@ test('pricing and policy pages', async () => {
     assert.equal(r.status, 200, p); assert.ok(r.data.includes(text), p); assert.doesNotMatch(r.data, /\{\{/, p);
     if (p !== '/changelog') assert.ok(r.data.includes(`href="${p}" aria-current="page"`), p); // What's new is only in the footer
   }
+  // Search engines and link previews.
+  const ld = html => [...html.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map(m => JSON.parse(m[1]));
+  for (const p of ['/home', '/pricing', '/features', '/why-switch', '/terms']) {
+    const h = (await req(p)).data;
+    assert.equal((h.match(/<h1[\s>]/g) || []).length, 1, p);
+    assert.match(h, /<link rel="canonical" href="https:\/\/stats\.example\.com\//, p);
+    assert.match(h, /<meta property="og:image" content="https:\/\/stats\.example\.com\/img\/og\.png">/, p);
+    assert.match(h, /<meta name="twitter:card" content="summary_large_image">/, p);
+  }
+  const homeLd = ld(home), priceLd = ld(pricing);
+  assert.deepEqual(homeLd.map(x => x['@type']), ['WebSite', 'SoftwareApplication', 'FAQPage']);
+  assert.ok(!JSON.stringify(homeLd).includes('{{'));
+  const app = priceLd.find(x => x['@type'] === 'SoftwareApplication');
+  assert.deepEqual(app.offers.map(o => [o.priceCurrency, o.lowPrice, o.highPrice]), [['USD', 9, 99], ['INR', 499, 5999]]);
+  assert.ok(priceLd.find(x => x['@type'] === 'FAQPage').mainEntity.length >= 5);
+  assert.match((await req('/login')).data, /<meta name="robots" content="noindex">/);
+  for (const u of ['/favicon.ico', '/apple-touch-icon.png', '/img/og.png']) {
+    const r = await fetch(base + u); assert.equal(r.status, 200, u); assert.equal(r.headers.get('content-type'), 'image/png', u);
+  }
   const sitemap = await req('/sitemap.xml');
   assert.match(sitemap.data, /<loc>https:\/\/stats\.example\.com\/ai-visibility<\/loc>/);
   assert.match((await req('/robots.txt')).data, /Sitemap: https:\/\/stats\.example\.com\/sitemap\.xml/);
