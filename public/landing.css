@@ -539,10 +539,6 @@ main { position: relative; z-index: 1; }
 
 /* Pricing page */
 .pricing-page .pricing { padding-top: 70px; }
-.plan-table { border-radius: 22px; overflow-x: auto; background: var(--card); border: 1px solid var(--line); }
-.plan-table table { width: 100%; }
-.plan-table tbody th { font-weight: 650; color: var(--muted); font-size: 14.5px; }
-.plan-table thead th { color: var(--text); font-size: 15px; letter-spacing: 0; text-transform: none; }
 
 /* Docs */
 .docs { max-width: 1180px; margin: 30px auto 0; padding: 0 24px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 50px; align-items: start; }
@@ -818,5 +814,3 @@ main { position: relative; z-index: 1; }
   .pro-scale span:nth-child(even) { visibility: hidden; }
   .pro-ticks { grid-template-columns: 1fr; }
 }
-.plan-table th small { font-weight: 500; color: var(--muted); }
-.plan-table td a { font-weight: 650; }

@@ -929,8 +929,8 @@ test('pricing and policy pages', async () => {
   const home = (await req('/home')).data;
   assert.doesNotMatch(home, /id="pricing"/); assert.match(home, /href="\/pricing"/); assert.match(home, /href="\/refund"/); assert.doesNotMatch(home, /\{\{/);
   const pricing = (await req('/pricing')).data;
-  assert.match(pricing, /id="pro"/); assert.match(pricing, /One plan\. <em>Every feature/); assert.doesNotMatch(pricing, /Starter|Growth|Enterprise/);
-  for (const t of ['₹499', '$9', '₹1,499', '$25', '₹5,999', '$99', '₹59,990', 'More than 2,000,000', 'Unlimited websites']) assert.ok(pricing.includes(t), t);
+  assert.match(pricing, /id="pro"/); assert.doesNotMatch(pricing, /plan-table|side by side/); assert.match(pricing, /One plan\. <em>Every feature/); assert.doesNotMatch(pricing, /Starter|Growth|Enterprise/);
+  for (const t of ['₹499', '$9', '₹4,990', '$90', 'Unlimited websites', 'Above 2,000,000']) assert.ok(pricing.includes(t), t);
   const steps = JSON.parse(pricing.match(/data-steps="([^"]+)"/)[1].replaceAll('&quot;', '"'));
   assert.equal(steps.length, 8); assert.deepEqual(steps[0], [10_000, 499, 9]); assert.deepEqual(steps.at(-1), [2_000_000, 5999, 99]);
   assert.match(pricing, /type="range" id="pro-pv" min="0" max="8"/);
@@ -945,7 +945,7 @@ test('pricing and policy pages', async () => {
     assert.ok(!r.data.includes('{{'), p);
   }
   // The marketing pages: each one complete, with the shared nav marking where you are.
-  for (const [p, text] of [['/features', 'Find exactly where you lose people'], ['/ai-visibility', 'OAI-SearchBot'], ['/pricing', 'Every step, <em>side by side'],
+  for (const [p, text] of [['/features', 'Find exactly where you lose people'], ['/ai-visibility', 'OAI-SearchBot'], ['/pricing', 'One plan. <em>Every feature'],
     ['/docs', 'data-404'], ['/why-switch', 'One small script'], ['/changelog', "What's new"]]) {
     const r = await req(p);
     assert.equal(r.status, 200, p); assert.ok(r.data.includes(text), p); assert.doesNotMatch(r.data, /\{\{/, p);

@@ -1836,7 +1836,7 @@ const adminHtml = page('admin.html');
 const footerHtml = page('footer.html');
 const money = (cur, n) => (cur === 'inr' ? '₹' : '$') + Number(n).toLocaleString(cur === 'inr' ? 'en-IN' : 'en-US');
 // The Pro card: a slider over the steps in PRO_STEPS, then "Contact us". Without JavaScript it shows
-// the first step, and the table under it lists every step.
+// the first step (the terms page lists every step).
 const contactHref = subject => LINKS.support ? `mailto:${escapeHtml(LINKS.support)}?subject=${encodeURIComponent(subject)}` : '/contact';
 const proCard = (() => {
   const p = PLAN_LIST[0];
@@ -1889,10 +1889,6 @@ const YEAR = String(new Date().getFullYear());
 const navPart = page('nav.html');
 const navHtml = path => navPart.replaceAll(`href="${path}">`, `href="${path}" aria-current="page">`);
 const pricingBlock = page('pricing-block.html').replace('{{PRO_CARD}}', proCard);
-const planTable = `<table><thead><tr><th>Pageviews a month</th><th>Monthly</th><th>Yearly <small>(2 months free)</small></th></tr></thead><tbody>
-${PLAN_LIST.map(p => `  <tr><th>${p.pageviews.toLocaleString('en-US')}</th><td>${money('inr', p.inr[0])} / ${money('usd', p.usd[0])}</td><td>${money('inr', p.inr[1])} / ${money('usd', p.usd[1])}</td></tr>`).join('\n')}
-  <tr><th>More than ${PLAN_LIST.at(-1).pageviews.toLocaleString('en-US')}</th><td colspan="2"><a href="${contactHref('Pro plan for more than ' + PLAN_LIST.at(-1).pageviews.toLocaleString('en-US') + ' pageviews')}">Contact us</a></td></tr>
-</tbody></table>`;
 const AI_PURPOSE_TEXT = { live: 'Opens a page to answer someone right now', search: 'Reads pages for AI search answers', training: 'Collects pages to train AI models' };
 const aiAgentRows = monitor.AI_AGENTS.map(([token, company, purpose]) =>
   `<tr><td><code>${escapeHtml(token)}</code></td><td>${escapeHtml(company)}</td><td><span class="purpose ${purpose}">${AI_PURPOSE_TEXT[purpose]}</span></td></tr>`).join('');
@@ -1908,7 +1904,7 @@ const SITE_PAGES = {
   '/changelog': ['changelog.html', `What's new · ${APP_NAME}`, `New features and improvements to ${APP_NAME}.`],
 };
 const siteHtml = Object.fromEntries(Object.entries(SITE_PAGES).map(([path, [file, title, desc, cls = '']]) => {
-  const body = page(`pages/${file}`).replace('{{PRICING}}', pricingBlock).replace('{{PLAN_TABLE}}', planTable).replace('{{AI_AGENTS}}', aiAgentRows);
+  const body = page(`pages/${file}`).replace('{{PRICING}}', pricingBlock).replace('{{AI_AGENTS}}', aiAgentRows);
   return [path, fillCommon(page('site.html').replace('{{BODY}}', body), path).replaceAll('{{TITLE}}', escapeHtml(title))
     .replaceAll('{{DESC}}', escapeHtml(desc)).replaceAll('{{PATH}}', path).replace('{{BODY_CLASS}}', cls)];
 }));
