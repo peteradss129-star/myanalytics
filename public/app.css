@@ -720,6 +720,7 @@ a.btn-link.big { padding: 12px 26px; font-size: 16px; }
 .admin-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .admin-who b { overflow-wrap: anywhere; }
 .admin-who span { font-size: 13px; }
+.admin-sum { font-weight: 600; margin: 0 0 10px; }
 .admin-set { display: flex; gap: 6px; }
 .admin-set select { padding: 6px 30px 6px 12px; font-size: 13px; }
 .admin-set button { padding: 6px 14px; font-size: 13px; }

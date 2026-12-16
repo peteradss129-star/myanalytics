@@ -865,12 +865,13 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
   // Monthly limit: the 10,000th pageview is stored and e-mails the owner; the next is not.
   const ins = db.prepare("INSERT INTO events(ts, domain, name, pathname, visitor_id, session_id) VALUES (?, 'erin.com', 'pageview', '/', 'v', 's')");
   const now = Date.now();
-  db.exec('BEGIN'); for (let i = 0; i < 9_999; i++) ins.run(now - 1000); db.exec('COMMIT');
+  // Before the plan started: not counted in this plan month.
+  db.exec('BEGIN'); for (let i = 0; i < 500; i++) ins.run(now - 40 * 864e5); for (let i = 0; i < 9_999; i++) ins.run(now); db.exec('COMMIT');
   resetRateLimits();   // also drops the cached monthly counts
   const sent = [];
   const orig = mailer.send; mailer.send = async m => { sent.push(m); return 'log'; };
   try {
-    const count = () => db.prepare("SELECT COUNT(*) AS n FROM events WHERE domain = 'erin.com'").get().n;
+    const count = () => db.prepare("SELECT COUNT(*) AS n FROM events WHERE domain = 'erin.com' AND ts > ?").get(now - 864e5).n;
     assert.equal((await event('erin.com')).status, 202);
     assert.equal(count(), 10_000);
     await event('erin.com', 'pageview', { path: '/two' });
@@ -878,6 +879,12 @@ test('plans: trial, limits, locked dashboard, admin, reminders', async () => {
     await new Promise(r => setTimeout(r, 20));
     assert.equal(sent.filter(m => m.to === 'erin@example.com' && /Tracking paused/.test(m.subject)).length, 1);
     assert.equal((await req('/api/me', { cookie: erin })).data.usage.pageviews, 10_000);
+    // Moving to a bigger plan starts a fresh plan month at once.
+    await req('/api/admin/plan', { method: 'POST', cookie: ownerCookie, body: { id: erinId, plan: 'growth', period: 'monthly' } });
+    const up = (await req('/api/me', { cookie: erin })).data;
+    assert.equal(up.usage.pageviews, 0); assert.equal(up.usage.limit, 100_000);
+    assert.equal((await event('erin.com', 'pageview', { path: '/three' })).status, 202);
+    assert.equal(count(), 10_001);
 
     // Reminders: a trial that has ended gets one e-mail, never two.
     const frank = await signup('frank@example.com');
@@ -946,4 +953,23 @@ test('pricing and policy pages', async () => {
   assert.match((await req('/robots.txt')).data, /Sitemap: https:\/\/stats\.example\.com\/sitemap\.xml/);
   const tracker = await fetch(base + '/js/s.js').then(r => r.text());
   assert.doesNotMatch(tracker, /^\s*\/\//m); assert.ok(require('node:zlib').gzipSync(tracker).length < 3000);
+});
+
+test('plans: pageviews are counted per month from the day the plan started', () => {
+  const { planOf } = require('../server');
+  const user = (start, period = 'monthly') => ({ id: 1, email: 'x@example.com', created_at: start - 864e5, plan: 'starter', plan_start: start, plan_until: Date.UTC(2030, 0, 1), plan_period: period });
+  const ten = Date.UTC(2026, 11, 10, 9, 30);
+  // Bought on 10 December: 10 Dec to 10 Jan, then 10 Jan to 10 Feb.
+  assert.deepEqual(planOf(user(ten), Date.UTC(2026, 11, 20)).cycle, { start: ten, end: Date.UTC(2027, 0, 10, 9, 30) });
+  assert.deepEqual(planOf(user(ten), Date.UTC(2027, 0, 10, 9, 29)).cycle, { start: ten, end: Date.UTC(2027, 0, 10, 9, 30) });
+  assert.deepEqual(planOf(user(ten), Date.UTC(2027, 0, 10, 9, 30)).cycle, { start: Date.UTC(2027, 0, 10, 9, 30), end: Date.UTC(2027, 1, 10, 9, 30) });
+  // A yearly plan still resets every month.
+  assert.equal(planOf(user(ten, 'yearly'), Date.UTC(2027, 5, 15)).cycle.start, Date.UTC(2027, 5, 10, 9, 30));
+  // Bought on 31 January: 28 February, then back to 31 March.
+  const jan31 = Date.UTC(2027, 0, 31);
+  assert.equal(planOf(user(jan31), Date.UTC(2027, 1, 15)).cycle.end, Date.UTC(2027, 1, 28));
+  assert.equal(planOf(user(jan31), Date.UTC(2027, 2, 1)).cycle.end, Date.UTC(2027, 2, 31));
+  // Plans given before the start date was stored: worked back from the end date.
+  const old = { ...user(ten), plan_start: null, plan_until: Date.UTC(2027, 0, 10) };
+  assert.equal(planOf(old, Date.UTC(2026, 11, 20)).cycle.start, Date.UTC(2026, 11, 10));
 });

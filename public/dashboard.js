@@ -1338,7 +1338,7 @@
       : 'Your dashboard is locked and new visits are no longer recorded. Everything collected so far is kept, and comes back as soon as you choose a plan.';
     $('locked-cta').classList.toggle('hidden', !!SHARE);
   }
-  // Pageviews used this month: amber from 80 %, red when tracking has stopped.
+  // Pageviews used this plan month: amber from 80 %, red when tracking has stopped.
   let lastMe = null;
   function renderPlanBanner(me, paused) {
     lastMe = me;
@@ -1352,9 +1352,11 @@
     const full = u.pageviews >= u.limit;
     const day = new Date(u.resets_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
     b.classList.toggle('full', full);
-    $('plan-banner-text').textContent = full
-      ? `Tracking paused: all ${u.limit.toLocaleString('en-US')} pageviews of this month are used. New visits aren't recorded until ${day}.`
-      : `${Math.floor((u.pageviews / u.limit) * 100)}% of this month's ${u.limit.toLocaleString('en-US')} pageviews used. Tracking stops at 100% until ${day}.`;
+    $('plan-banner-text').textContent = me.plan === 'trial' ? (full
+      ? `Tracking paused: all ${u.limit.toLocaleString('en-US')} pageviews of your free trial are used. Choose a plan to start recording visits again.`
+      : `${Math.floor((u.pageviews / u.limit) * 100)}% of your free trial's ${u.limit.toLocaleString('en-US')} pageviews used. Tracking stops at 100% until you choose a plan.`) : full
+      ? `Tracking paused: all ${u.limit.toLocaleString('en-US')} pageviews of your plan month are used. New visits aren't recorded until ${day}.`
+      : `${Math.floor((u.pageviews / u.limit) * 100)}% of this plan month's ${u.limit.toLocaleString('en-US')} pageviews used. Tracking stops at 100% until ${day}.`;
     b.classList.remove('hidden');
   }
   function refresh() { renderRange(); renderChips(); saveUrl(); load(); }

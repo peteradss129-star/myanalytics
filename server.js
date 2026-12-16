@@ -209,6 +209,8 @@ db.exec(`
   if (!cols.has('plan')) db.exec('ALTER TABLE users ADD COLUMN plan TEXT');
   if (!cols.has('plan_until')) db.exec('ALTER TABLE users ADD COLUMN plan_until INTEGER');
   if (!cols.has('plan_period')) db.exec('ALTER TABLE users ADD COLUMN plan_period TEXT');
+  // When the current paid plan started: its pageviews are counted per month from this day.
+  if (!cols.has('plan_start')) db.exec('ALTER TABLE users ADD COLUMN plan_start INTEGER');
   // Plan emails already sent, e.g. "trial-3d,trial-end,2026-12:80" so none goes out twice.
   if (!cols.has('plan_notes')) db.exec('ALTER TABLE users ADD COLUMN plan_notes TEXT');
 }
@@ -479,7 +481,7 @@ function startLogin(req, res, userId) {
 function currentUser(req) {
   const token = cookies(req).sid;
   if (!token) return null;
-  return db.prepare(`SELECT u.id, u.email, u.name, u.theme, u.created_at, u.pass, u.telegram_chat, u.telegram_code, u.plan, u.plan_until, u.plan_period FROM logins l JOIN users u ON u.id = l.user_id
+  return db.prepare(`SELECT u.id, u.email, u.name, u.theme, u.created_at, u.pass, u.telegram_chat, u.telegram_code, u.plan, u.plan_until, u.plan_period, u.plan_start FROM logins l JOIN users u ON u.id = l.user_id
     WHERE l.token = ? AND l.expires > ?`).get(sha256(token), Date.now()) || null;
 }
 
@@ -621,13 +623,13 @@ const withTheme = (html, theme) => (theme === 'light' || theme === 'dark')
 function accountInfo(user) {
   const pl = planOf(user);
   const trialEnds = user.created_at + TRIAL_DAYS * DAY;
-  const used = pl.limit ? monthUsage(user.id) : null;
+  const used = pl.limit ? cycleUsage(user.id, pl.cycle) : null;
   return {
     email: user.email, name: user.name || null, created_at: user.created_at, theme: themeOf(user.theme),
     plan: pl.plan, plan_name: pl.name, active: pl.active, period: pl.period || null, plan_until: pl.until || null,
     trial_ends: pl.plan === 'owner' ? null : trialEnds,
     trial_days_left: pl.plan === 'owner' ? null : Math.max(0, Math.ceil((trialEnds - Date.now()) / DAY)),
-    usage: pl.limit ? { pageviews: used, limit: pl.limit, resets_at: nextMonthStart() } : null,
+    usage: pl.limit ? { pageviews: used, limit: pl.limit, since: pl.cycle.start, resets_at: pl.cycle.end } : null,
     sites: { used: userSites(user).length, limit: pl.sites ?? null },
     plans: PLAN_LIST, is_admin: pl.plan === 'owner',
     links: LINKS,
@@ -742,33 +744,48 @@ const PLAN_LIST = Object.entries(PLANS).map(([key, p]) => ({ key, ...p }));
 const TRIAL_PAGEVIEWS = Math.max(1000, Number(process.env.TRIAL_PAGEVIEWS || 100_000));
 const TRIAL_SITES = Math.max(1, Math.floor(Number(process.env.TRIAL_SITES || 3)));
 const sitesText = n => n === 1 ? '1 website' : `Up to ${n} websites`;
-const monthStart = (now = Date.now()) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
-const nextMonthStart = (now = Date.now()) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
-const monthKey = (now = Date.now()) => new Date(now).toISOString().slice(0, 7);
+// Pageviews are counted per plan month: from the day the plan started, to the same day next month
+// (bought on the 10th: 10 Dec to 10 Jan, 10 Jan to 10 Feb...). A trial is counted as a whole.
+// Days past a month's end are clamped: bought on 31 January, the next month starts on 28 February.
+function addMonths(anchor, k) {
+  const d = new Date(anchor), y = d.getUTCFullYear(), m = d.getUTCMonth() + k;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return Date.UTC(y, m, Math.min(d.getUTCDate(), last), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds());
+}
+function cycleOf(anchor, now = Date.now()) {
+  const a = new Date(anchor), n = new Date(now);
+  let k = (n.getUTCFullYear() - a.getUTCFullYear()) * 12 + n.getUTCMonth() - a.getUTCMonth();
+  if (addMonths(anchor, k) > now) k--;
+  k = Math.max(0, k);
+  return { start: addMonths(anchor, k), end: addMonths(anchor, k + 1) };
+}
+// Plans given before plan_start existed: work it back from the end date.
+const planStartOf = user => user.plan_start || addMonths(user.plan_until, user.plan_period === 'yearly' ? -12 : -1);
+const dayKey = ms => new Date(ms).toISOString().slice(0, 10);
 const isOwner = user => !!ADMIN_EMAIL && user.email === ADMIN_EMAIL;
 
 // { plan, name, active, limit, until, period, reason }. Not active = dashboard locked, nothing tracked.
 function planOf(user, now = Date.now()) {
   if (isOwner(user)) return { plan: 'owner', name: 'Owner', active: true, limit: null, sites: null };
   if (user.plan && PLANS[user.plan] && user.plan_until > now) {
-    return { plan: user.plan, name: PLANS[user.plan].name, active: true, limit: PLANS[user.plan].pageviews, sites: PLANS[user.plan].sites, until: user.plan_until, period: user.plan_period };
+    return { plan: user.plan, name: PLANS[user.plan].name, active: true, limit: PLANS[user.plan].pageviews, sites: PLANS[user.plan].sites, until: user.plan_until, period: user.plan_period,
+      cycle: cycleOf(planStartOf(user), now) };
   }
   const trialEnds = user.created_at + TRIAL_DAYS * DAY;
-  if (!user.plan && now < trialEnds) return { plan: 'trial', name: 'Free trial', active: true, limit: TRIAL_PAGEVIEWS, sites: TRIAL_SITES, until: trialEnds };
+  if (!user.plan && now < trialEnds) return { plan: 'trial', name: 'Free trial', active: true, limit: TRIAL_PAGEVIEWS, sites: TRIAL_SITES, until: trialEnds, cycle: { start: user.created_at, end: trialEnds } };
   if (user.plan) return { plan: 'expired', name: `${(PLANS[user.plan] || {}).name || 'Plan'} (expired)`, active: false, limit: null, until: user.plan_until, reason: 'expired' };
   return { plan: 'trial_ended', name: 'Trial ended', active: false, limit: null, until: trialEnds, reason: 'trial_ended' };
 }
 
-// Pageviews this calendar month (UTC) on all of a user's sites. Counted from the database once a
+// Pageviews this plan month on all of a user's sites. Counted from the database once a
 // minute and kept up to date in memory in between, so the limit check costs nothing per event.
-const usageCache = new Map();   // user id -> { month, n, at }
-function monthUsage(userId, now = Date.now()) {
-  const month = monthKey(now);
+const usageCache = new Map();   // user id -> { start, n, at }
+function cycleUsage(userId, cycle, now = Date.now()) {
   let u = usageCache.get(userId);
-  if (!u || u.month !== month || now - u.at > 60_000) {
+  if (!u || u.start !== cycle.start || now - u.at > 60_000) {
     const n = db.prepare(`SELECT COUNT(*) AS n FROM events WHERE name = 'pageview' AND ts >= ?
-      AND domain IN (SELECT domain FROM sites WHERE user_id = ?)`).get(monthStart(now), userId).n;
-    u = { month, n, at: now }; usageCache.set(userId, u);
+      AND domain IN (SELECT domain FROM sites WHERE user_id = ?)`).get(cycle.start, userId).n;
+    u = { start: cycle.start, n, at: now }; usageCache.set(userId, u);
   }
   return u.n;
 }
@@ -796,7 +813,7 @@ function trackingAllowed(domain, now = Date.now()) {
   if (!user) return true;                  // legacy site without an account
   const pl = planOf(user, now);
   if (!pl.active || siteOverLimit(domain, pl, now)) return false;
-  return pl.limit == null || monthUsage(user.id, now) < pl.limit;
+  return pl.limit == null || cycleUsage(user.id, pl.cycle, now) < pl.limit;
 }
 // After a pageview is stored: count it, and warn the owner at 80 % and 100 % (once a month each).
 function countPageview(domain, now = Date.now()) {
@@ -805,11 +822,11 @@ function countPageview(domain, now = Date.now()) {
   const pl = planOf(user, now);
   if (pl.limit == null) return;
   const u = usageCache.get(user.id);
-  if (u && u.month === monthKey(now)) u.n++;
-  const n = monthUsage(user.id, now);
+  if (u && u.start === pl.cycle.start) u.n++;
+  const n = cycleUsage(user.id, pl.cycle, now);
   for (const [pct, at] of [[100, pl.limit], [80, Math.floor(pl.limit * 0.8)]]) {
     if (n < at) continue;
-    const note = `${monthKey(now)}:${pct}`;
+    const note = `${dayKey(pl.cycle.start)}:${pct}`;
     if (addPlanNote(user.id, note)) usageEmail(user, pl, pct, now).catch(e => console.error('[plan] usage email:', e.message));
     break;
   }
@@ -820,7 +837,7 @@ function addPlanNote(userId, note) {
   const notes = String((row && row.plan_notes) || '').split(',').filter(Boolean);
   if (notes.includes(note)) return false;
   // Keep only this and last month's usage notes plus the trial notes.
-  const keep = notes.filter(x => !/^\d{4}-\d{2}:/.test(x) || x >= monthKey(Date.now() - 40 * DAY));
+  const keep = notes.filter(x => !/^\d{4}-\d{2}(-\d{2})?:/.test(x) || x >= dayKey(Date.now() - 70 * DAY));
   db.prepare('UPDATE users SET plan_notes = ? WHERE id = ?').run([...keep, note].join(','), userId);
   return true;
 }
@@ -828,12 +845,18 @@ const fmtInt = n => Number(n).toLocaleString('en-US');
 const fmtDay = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 async function usageEmail(user, pl, pct, now) {
   const link = `${BASE_URL}/settings#plan`;
-  const lines = pct >= 100
-    ? [`⛔ Tracking paused: you've used all ${fmtInt(pl.limit)} pageviews this month`,
-      `Your ${pl.name} plan includes ${fmtInt(pl.limit)} pageviews a month across all your sites. New visits are not being recorded until ${fmtDay(nextMonthStart(now))}.`,
+  const used = cycleUsage(user.id, pl.cycle, now);
+  const lines = pl.plan === 'trial' ? (pct >= 100
+    ? [`⛔ Tracking paused: you've used all ${fmtInt(pl.limit)} pageviews of your free trial`,
+      'New visits are not being recorded. Choose a plan to start tracking again right away: your data so far is kept.']
+    : [`⚠️ You've used 80% of your free trial's pageviews`,
+      `${fmtInt(used)} of ${fmtInt(pl.limit)} pageviews. When the limit is reached, new visits stop being recorded until you choose a plan.`])
+    : pct >= 100
+    ? [`⛔ Tracking paused: you've used all ${fmtInt(pl.limit)} pageviews for this month`,
+      `Your ${pl.name} plan includes ${fmtInt(pl.limit)} pageviews a month across all your sites. New visits are not being recorded until ${fmtDay(pl.cycle.end)}, when your next month starts.`,
       'Move to a bigger plan to start tracking again right away.']
     : [`⚠️ You've used 80% of this month's pageviews`,
-      `${fmtInt(monthUsage(user.id, now))} of ${fmtInt(pl.limit)} pageviews on your ${pl.name} plan. When the limit is reached, new visits stop being recorded until ${fmtDay(nextMonthStart(now))}.`];
+      `${fmtInt(used)} of ${fmtInt(pl.limit)} pageviews on your ${pl.name} plan, counted since ${fmtDay(pl.cycle.start)}. When the limit is reached, new visits stop being recorded until ${fmtDay(pl.cycle.end)}.`];
   await notifyUser(user, lines[0].replace(/^\S+ /, ''), lines, link, 'See plans');
 }
 
@@ -870,23 +893,27 @@ function setPlan(userId, plan, period, now = Date.now()) {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (!user) return null;
   if (plan === 'none') {
-    db.prepare('UPDATE users SET plan = NULL, plan_until = NULL, plan_period = NULL WHERE id = ?').run(userId);
+    db.prepare('UPDATE users SET plan = NULL, plan_until = NULL, plan_period = NULL, plan_start = NULL WHERE id = ?').run(userId);
   } else {
-    // Extending the same, still-running plan adds to its end date; anything else starts today.
-    const from = user.plan === plan && user.plan_until > now ? user.plan_until : now;
+    // Extending the same, still-running plan adds to its end date and keeps its monthly reset day;
+    // anything else (first plan, a different plan, a lapsed one) starts today with a fresh month.
+    const extend = user.plan === plan && user.plan_until > now;
+    const from = extend ? user.plan_until : now;
+    const start = extend ? planStartOf(user) : now;
     const d = new Date(from);
     const until = period === 'yearly' ? Date.UTC(d.getUTCFullYear() + 1, d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes())
       : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes());
-    db.prepare('UPDATE users SET plan = ?, plan_until = ?, plan_period = ? WHERE id = ?').run(plan, until, period, userId);
+    db.prepare('UPDATE users SET plan = ?, plan_until = ?, plan_period = ?, plan_start = ? WHERE id = ?').run(plan, until, period, start, userId);
   }
-  gateCache.clear();
+  gateCache.clear(); usageCache.delete(userId);
   return db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
 }
 function adminUsers(now = Date.now()) {
   return db.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 500').all().map(u => {
     const pl = planOf(u, now);
     return { id: u.id, email: u.email, name: u.name || null, created_at: u.created_at, plan: pl.plan, plan_name: pl.name,
-      active: pl.active, until: pl.until || null, period: pl.period || null, pageviews: monthUsage(u.id, now), limit: pl.limit,
+      active: pl.active, until: pl.until || null, period: pl.period || null,
+      pageviews: pl.cycle ? cycleUsage(u.id, pl.cycle, now) : null, limit: pl.limit, resets_at: pl.cycle && pl.plan !== 'trial' ? pl.cycle.end : null,
       sites: db.prepare('SELECT COUNT(*) AS n FROM sites WHERE user_id = ?').get(u.id).n };
   });
 }

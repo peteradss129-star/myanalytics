@@ -84,15 +84,15 @@ function legalPages({ app, base, trialDays, plans, trialPageviews, trialSites = 
 <p>You must be at least 18 and give a real e-mail address. Keep your password safe: you are responsible for what happens in your account. Tell us at once at ${mail} if you think someone else has access.</p>
 
 <h2>3. Free trial</h2>
-<p>New accounts get a ${trialDays}-day free trial with every feature, up to ${fmt(trialPageviews)} pageviews a month and up to ${trialSites} websites, without a card. When the trial ends without a plan, the dashboard is locked and new visits are no longer recorded. Your existing data is kept, and everything comes back when you choose a plan.</p>
+<p>New accounts get a ${trialDays}-day free trial with every feature, up to ${fmt(trialPageviews)} pageviews in total and up to ${trialSites} websites, without a card. When the trial ends without a plan, the dashboard is locked and new visits are no longer recorded. Your existing data is kept, and everything comes back when you choose a plan.</p>
 
 <h2>4. Plans, limits and payment</h2>
-<p>Plans are priced by pageviews per calendar month (UTC), counted across all websites in your account, and by how many websites you can add:</p>
+<p>Plans are priced by pageviews per month, counted across all websites in your account from the day your plan started (for example from the 10th of one month to the 10th of the next), and by how many websites you can add:</p>
 ${planTable}
 <ul>
 <li>Prices are in Indian rupees for customers in India and in US dollars elsewhere. Taxes such as GST are added where they apply.</li>
 <li>Plans are paid in advance for one month or one year. A yearly plan costs the same as 10 months. Larger plans with more pageviews or websites are available on request.</li>
-<li>When a month's pageviews reach your plan's limit, <b>new visits stop being recorded</b> until the next month starts or you move to a bigger plan. We e-mail you at 80% and 100% of the limit.</li>
+<li>When a month's pageviews reach your plan's limit, <b>new visits stop being recorded</b> until your next plan month starts or you move to a bigger plan. We e-mail you at 80% and 100% of the limit.</li>
 <li>If your account has more websites than your plan allows (for example after moving to a smaller plan), the websites added most recently stop recording new visits until you remove some or move to a bigger plan. Their past statistics are kept.</li>
 <li>When a paid period ends without renewal, the dashboard is locked and new visits are no longer recorded, as at the end of the trial.</li>
 <li>We may change prices for future periods. We will tell you at least 30 days before a change affects you.</li>

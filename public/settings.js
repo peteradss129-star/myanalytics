@@ -29,15 +29,16 @@
     }
     if (me.usage) {
       const u = me.usage, pct = Math.min(100, (u.pageviews / u.limit) * 100);
-      $('usage-text').textContent = `${fmtInt(u.pageviews)} of ${fmtInt(u.limit)} pageviews this month`;
-      $('usage-reset').textContent = u.pageviews >= u.limit ? `Tracking paused until ${fmtDate(u.resets_at)}` : `Resets ${fmtDate(u.resets_at)}`;
+      $('usage-text').textContent = `${fmtInt(u.pageviews)} of ${fmtInt(u.limit)} pageviews since ${fmtDate(u.since)}`;
+      $('usage-reset').textContent = me.plan === 'trial' ? (u.pageviews >= u.limit ? 'Tracking paused until you choose a plan' : 'For your whole trial')
+        : u.pageviews >= u.limit ? `Tracking paused until ${fmtDate(u.resets_at)}` : `Back to 0 on ${fmtDate(u.resets_at)}`;
       $('usage-fill').style.width = pct + '%';
       $('usage-bar').setAttribute('aria-valuenow', String(Math.round(pct)));
       $('usage').classList.toggle('warn', pct >= 80 && pct < 100);
       $('usage').classList.toggle('full', pct >= 100);
       $('usage').classList.remove('hidden');
     }
-    $('plan-note').textContent = me.plan === 'owner' ? '' : `Every plan has every feature. Pageviews are counted across all your sites, per calendar month.${me.sites && me.sites.limit ? ` You use ${me.sites.used} of ${me.sites.limit} website${me.sites.limit === 1 ? '' : 's'}.` : ''}`;
+    $('plan-note').textContent = me.plan === 'owner' ? '' : `Every plan has every feature. Pageviews are counted across all your sites, per month from the day your plan started.${me.sites && me.sites.limit ? ` You use ${me.sites.used} of ${me.sites.limit} website${me.sites.limit === 1 ? '' : 's'}.` : ''}`;
     if (me.plan !== 'owner') { $('plan-pick').classList.remove('hidden'); renderPick(me); }
     if (me.is_admin) loadAdmin();
   }
@@ -92,13 +93,18 @@
     const q = $('admin-search').value.trim().toLowerCase();
     const list = $('admin-list'); list.textContent = '';
     const rows = admin.users.filter(u => !q || u.email.toLowerCase().includes(q));
+    const n = k => admin.users.filter(u => u.plan === k).length;
+    const paid = admin.users.filter(u => admin.plans.some(p => p.key === u.plan)).length;
+    $('admin-sum').textContent = `${admin.users.length - n('owner')} customers · ${paid} paying · ${n('trial')} on trial · ${n('trial_ended') + n('expired')} ended`;
     if (!rows.length) { list.appendChild(el('p', 'muted', 'No customers match.')); return; }
     for (const u of rows.slice(0, 100)) {
       const row = el('div', 'admin-row');
       const who = el('div', 'admin-who');
       who.appendChild(el('b', null, u.email));
       const status = u.plan === 'owner' ? 'Owner' : `${u.plan_name}${u.until && u.plan !== 'trial_ended' ? (u.active ? ' · until ' : ' · ended ') + fmtDate(u.until) : ''}`;
-      who.appendChild(el('span', 'muted', `${status} · ${u.sites} site${u.sites === 1 ? '' : 's'} · ${fmtInt(u.pageviews)}${u.limit ? ' / ' + fmtInt(u.limit) : ''} pageviews`));
+      const use = u.pageviews == null ? '' : ` · ${fmtInt(u.pageviews)}${u.limit ? ' / ' + fmtInt(u.limit) : ''} pageviews${u.resets_at ? ', back to 0 on ' + fmtDate(u.resets_at) : ''}`;
+      who.appendChild(el('span', 'muted', `${status} · ${u.sites} site${u.sites === 1 ? '' : 's'}${use}`));
+      who.appendChild(el('span', 'muted', `Joined ${fmtDate(u.created_at)}${u.name ? ' · ' + u.name : ''}`));
       row.appendChild(who);
       if (u.plan !== 'owner') {
         const form = el('form', 'admin-set');
