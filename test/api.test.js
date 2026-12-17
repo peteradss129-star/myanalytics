@@ -1288,3 +1288,48 @@ test('our own site carries its tracking tag once the owner adds it', async () =>
   assert.match((await req(`/js/${tag[1]}.js`)).data, /"d":"stats.example.com"/);
   assert.doesNotMatch((await req('/', { cookie: owner })).data, new RegExp(`/js/${tag[1]}\\.js`));   // not in the dashboard
 });
+
+test('tracker: background tabs give no loading time, form clicks are not rage', async () => {
+  const vm = require('node:vm');
+  const code = await (await fetch(base + '/js/s.js')).text();
+  const page = ({ hidden = false } = {}) => {
+    const sent = [], on = {}, obs = {};
+    const add = (t, f) => { (on[t] = on[t] || []).push(f); };
+    const doc = { currentScript: { src: base + '/js/s.js', getAttribute: n => (n === 'data-domain' ? 'vitals.test' : null), hasAttribute: () => false },
+      visibilityState: hidden ? 'hidden' : 'visible', referrer: '', addEventListener: add, documentElement: {} };
+    function PO(cb) { return { observe: c => { obs[c.type] = cb; } }; }
+    const ctx = { window: { PerformanceObserver: PO }, document: doc, location: { href: 'https://vitals.test/', hostname: 'vitals.test', pathname: '/' },
+      navigator: { sendBeacon: (u, b) => sent.push(JSON.parse(b.text)) }, localStorage: { getItem: () => null }, history: {},
+      addEventListener: add, URL, Blob: class { constructor(p) { this.text = p.join(''); } }, PerformanceObserver: PO,
+      performance: { getEntriesByType: () => [{ responseStart: 120, activationStart: 0 }], now: () => 20000 },
+      getComputedStyle: () => ({ cursor: 'auto' }), getSelection: () => '', scrollY: 0, JSON, Date, Math, String };
+    vm.runInNewContext(code, ctx);
+    const paint = (type, e) => obs[type] && obs[type]({ getEntries: () => [e] });
+    const leave = () => { doc.visibilityState = 'hidden'; (on.visibilitychange || []).forEach(f => f()); };
+    const el = (tag, cls) => { const e = { nodeType: 1, tagName: tag.toUpperCase(), classList: [cls], parentElement: null, getAttribute: () => null, innerText: 'Question' };
+      e.closest = sel => (sel.split(',').some(s => s.trim() === tag) ? e : null); return e; };
+    const clicks = (t, n, x = 10) => { for (let i = 0; i < n; i++) (on.click || []).forEach(f => f({ target: t, clientX: x, clientY: 10 })); };
+    return { sent, paint, leave, el, clicks };
+  };
+
+  // Seen from the start: loading times are sent when the visitor leaves.
+  let p = page();
+  p.paint('paint', { name: 'first-contentful-paint', startTime: 400 });
+  p.paint('largest-contentful-paint', { startTime: 900 });
+  p.leave();
+  assert.deepEqual(p.sent.find(m => m.n === '$vitals').v, { lcp: 900, fcp: 400, ttfb: 120 });
+
+  // Opened in a background tab: the late paint is not a loading time, so nothing is sent.
+  p = page({ hidden: true });
+  p.paint('paint', { name: 'first-contentful-paint', startTime: 15900 });
+  p.paint('largest-contentful-paint', { startTime: 24300 });
+  p.leave();
+  assert.ok(!p.sent.some(m => m.n === '$vitals'));
+
+  // Three quick clicks on a form option are normal; on anything else they are rage.
+  p = page();
+  p.clicks(p.el('label', 'topic'), 3);
+  assert.ok(!p.sent.some(m => m.n === '$rage'));
+  p.clicks(p.el('div', 'price'), 3, 400);
+  assert.equal(p.sent.filter(m => m.n === '$rage').length, 1);
+});

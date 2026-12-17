@@ -102,7 +102,9 @@
       recent = recent.filter(function (c) { return now - c.t < 1000; });
       recent.push({ t: now, x: e.clientX, y: e.clientY });
       var near = recent.filter(function (c) { return Math.abs(c.x - e.clientX) < 30 && Math.abs(c.y - e.clientY) < 30; });
-      if (near.length === 3) send('$rage', null, { c: describe(t) });
+      // Quick clicks on form fields and options, or to select text, are normal, not rage.
+      var calm = t.closest('input, textarea, select, label, option, [contenteditable]') || String(getSelection ? getSelection() : '').length;
+      if (near.length === 3 && !calm) send('$rage', null, { c: describe(t) });
 
       // Dead click: watch for any change for one second.
       if (near.length > 1 || t.closest('a[href], input, textarea, select, label, [contenteditable], video, audio')) return;
@@ -123,6 +125,10 @@
   // Turn off with data-speed="off".
   if (on('speed', 'data-speed') && window.PerformanceObserver) {
     var v = {}, firstUrl = location.href, vSent = false;
+    // A page opened in a background tab only paints when the tab is shown: its loading times say
+    // nothing about speed, so paints after the page was first hidden are left out.
+    var hiddenAt = document.visibilityState === 'hidden' ? 0 : Infinity, act = 0;
+    addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden' && hiddenAt === Infinity) hiddenAt = performance.now(); }, true);
     var watch = function (type, cb, opts) {
       try {
         var o = new PerformanceObserver(function (list) { list.getEntries().forEach(cb); });
@@ -130,8 +136,8 @@
         o.observe(cfg);
       } catch (err) {}
     };
-    watch('largest-contentful-paint', function (e) { v.lcp = e.startTime; });
-    watch('paint', function (e) { if (e.name === 'first-contentful-paint') v.fcp = e.startTime; });
+    watch('largest-contentful-paint', function (e) { if (e.startTime < hiddenAt) v.lcp = Math.max(0, e.startTime - act); });
+    watch('paint', function (e) { if (e.name === 'first-contentful-paint' && e.startTime < hiddenAt) v.fcp = Math.max(0, e.startTime - act); });
     var cls = 0, win = 0, winStart = 0, winLast = 0;
     watch('layout-shift', function (e) {
       if (e.hadRecentInput) return;
@@ -141,7 +147,11 @@
       v.cls = cls;
     });
     watch('event', function (e) { if (e.interactionId && !(e.duration <= v.inp)) v.inp = e.duration; }, { durationThreshold: 16 });
-    try { var nav = performance.getEntriesByType('navigation')[0]; if (nav && nav.responseStart > 0) v.ttfb = nav.responseStart; } catch (err) {}
+    try {
+      var nav = performance.getEntriesByType('navigation')[0];
+      act = (nav && nav.activationStart) || 0;   // prerendered pages count from when they were shown
+      if (nav && nav.responseStart > 0) v.ttfb = Math.max(0, nav.responseStart - act);
+    } catch (err) {}
     var flush = function () {
       if (vSent || (v.lcp == null && v.fcp == null)) return;
       vSent = true;
