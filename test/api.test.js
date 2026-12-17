@@ -362,6 +362,7 @@ test('site health: explains what is wrong', async () => {
   let mode = 'ok';
   const site = http.createServer((q, r) => {
     if (mode === 'ok') return r.end('<!doctype html><html><head><script defer src="https://x.test/js/s.js"></script></head></html>');
+    if (mode === 'own') return r.end('<!doctype html><html><head><script defer src="/js/naDtG_ezhqdNPpfK.js"></script></head></html>');
     if (mode === 'notrack') return r.end('<!doctype html><html><head></head></html>');
     if (mode === 'loop') { r.writeHead(302, { Location: '/again' }); return r.end(); }
     r.writeHead(503); r.end('down');
@@ -372,6 +373,8 @@ test('site health: explains what is wrong', async () => {
   try {
     let c = await check();
     assert.equal(c.ok, true); assert.equal(c.status, 200); assert.deepEqual(c.warnings, []);
+    mode = 'own'; c = await check();   // the site's own tracking file counts as the tracking code
+    assert.deepEqual(c.warnings, []);
     mode = 'notrack'; c = await check();
     assert.equal(c.ok, true); assert.equal(c.warnings[0].reason, 'no_tracking');
     mode = '503'; c = await check();

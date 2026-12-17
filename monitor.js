@@ -146,7 +146,7 @@ async function checkSite(domain, { allowPrivate = false, url: start = `https://$
   }
   if (res.ms > SLOW_MS) warnings.push({ reason: 'slow', title: `Slow: home page took ${(res.ms / 1000).toFixed(1)} s`,
     detail: 'Most visitors leave if a page takes more than 3 seconds.' });
-  if (res.status < 300 && /<html|<!doctype/i.test(res.body) && !/\/js\/s\.js|\/script\.js/.test(res.body)) {
+  if (res.status < 300 && /<html|<!doctype/i.test(res.body) && !/\/js\/s\.js|\/js\/[A-Za-z0-9_-]{16}\.js|\/script\.js/.test(res.body)) {
     warnings.push({ reason: 'no_tracking', title: 'Tracking code not found on the home page',
       detail: 'Your stats may stop. Check that the script tag is still in the <head> of your pages.' });
   }
