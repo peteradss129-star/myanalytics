@@ -2079,7 +2079,48 @@ const trackerJs = Buffer.from(pub('script.js').toString().split('\n').map(l => l
 const escapeHtml = v => v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 // "Vasera | Analytics": the word Analytics after a thin divider, unless the name already says it.
 const brandSub = /analytics/i.test(APP_NAME) ? '' : '<i class="brand-sep" aria-hidden="true"></i><span class="brand-sub">Analytics</span>';
-const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NAME)).replaceAll('{{BRAND_SUB}}', brandSub);
+// ---------- Installable app (PWA) ----------
+// PWA=off in .env takes the app away again: pages lose the manifest, and /sw.js becomes a worker that
+// removes itself from every browser that installed it.
+const PWA_ON = process.env.PWA !== 'off';
+const APP_FULL_NAME = /analytics/i.test(APP_NAME) ? APP_NAME : `${APP_NAME} Analytics`;
+const appHead = [
+  '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+  '<meta name="theme-color" content="#F7F3EC" media="(prefers-color-scheme: light)">',
+  '<meta name="theme-color" content="#0E0F13" media="(prefers-color-scheme: dark)">',
+  ...(PWA_ON ? [
+    '<link rel="manifest" href="/manifest.webmanifest">',
+    '<meta name="mobile-web-app-capable" content="yes">',
+    '<meta name="apple-mobile-web-app-capable" content="yes">',
+    `<meta name="apple-mobile-web-app-title" content="${escapeHtml(APP_NAME)}">`,
+    '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
+    '<script src="/pwa.js" defer></script>',
+  ] : []),
+].join('\n');
+const manifestJson = JSON.stringify({
+  id: '/', name: APP_FULL_NAME, short_name: APP_NAME,
+  description: 'Cookie-free website analytics: visitors, sources, live view, site health and alerts.',
+  // Logged in, /login goes straight to the dashboard; otherwise it asks to sign in (not the sales page).
+  start_url: '/login', scope: '/', display: 'standalone', orientation: 'any',
+  background_color: '#F7F3EC', theme_color: '#F7F3EC', lang: 'en', dir: 'ltr', categories: ['business', 'productivity'],
+  icons: [
+    { src: '/img/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: '/img/icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+    { src: '/img/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+  ],
+  shortcuts: [
+    { name: 'Dashboard', short_name: 'Dashboard', url: '/', icons: [{ src: '/img/shortcut-dashboard.png', sizes: '96x96', type: 'image/png' }] },
+    { name: 'Account settings', short_name: 'Settings', url: '/settings', icons: [{ src: '/img/shortcut-settings.png', sizes: '96x96', type: 'image/png' }] },
+    { name: 'Contact us', short_name: 'Contact', url: '/contact', icons: [{ src: '/img/shortcut-contact.png', sizes: '96x96', type: 'image/png' }] },
+  ],
+  screenshots: [
+    { src: '/img/app-wide.webp', sizes: '1600x900', type: 'image/webp', form_factor: 'wide', label: 'Every number that matters, on one page' },
+    { src: '/img/mobile.webp', sizes: '600x1169', type: 'image/webp', form_factor: 'narrow', label: 'Your dashboard on the phone' },
+  ],
+});
+const page = f => pub(f).toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NAME)).replaceAll('{{BRAND_SUB}}', brandSub)
+  .replace('</head>', `${appHead}\n</head>`);
 const dashboardHtml = page('index.html');
 const authHtml = page('auth.html');
 const settingsHtml = page('settings.html');
@@ -2152,7 +2193,7 @@ const seoCommon = [
   '<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">',
   '<meta property="og:image:alt" content="Know your visitors. Not their secrets. Cookie-free website analytics.">',
   '<meta name="twitter:card" content="summary_large_image">',
-  '<link rel="icon" href="/favicon.ico" sizes="48x48">', '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+  '<link rel="icon" href="/favicon.ico" sizes="48x48">',
 ].join('\n');
 // Structured data (JSON-LD) so search engines know what the product is and what it costs. It is data, not
 // a script, so the CSP does not block it; "<" is escaped so no text can close the tag.
@@ -2219,6 +2260,8 @@ const ASSETS = {
   '/fx.js': [pub('fx.js'), 'application/javascript; charset=utf-8'],
   '/theme.js': [pub('theme.js'), 'application/javascript; charset=utf-8'],
   '/contact.js': [pub('contact.js'), 'application/javascript; charset=utf-8'],
+  '/pwa.js': [pub('pwa.js'), 'application/javascript; charset=utf-8'],
+  '/offline.js': [pub('offline.js'), 'application/javascript; charset=utf-8'],
   '/img/world-dots.svg': [pub('img/world-dots.svg'), 'image/svg+xml'],
 };
 // Landing page screenshots (public/img), cached by browsers for a day.
@@ -2228,6 +2271,10 @@ const IMAGES = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'public', 
 IMAGES['/favicon.ico'] = IMAGES['/img/favicon-48.png'];
 IMAGES['/apple-touch-icon.png'] = IMAGES['/img/apple-touch-icon.png'];
 const HTML = 'text/html; charset=utf-8';
+const swJs = pub('sw.js');
+const swOffJs = pub('sw-off.js');
+// The offline page is kept on the device, so it gets no app tags (no worker sign-up from inside it).
+const offlineHtml = pub('offline.html').toString().replaceAll('{{APP_NAME}}', escapeHtml(APP_NAME));
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -2265,6 +2312,10 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (ASSETS[p]) return send(res, 200, ASSETS[p][0], ASSETS[p][1], SECURITY_HEADERS);
+    if (p === '/manifest.webmanifest' && PWA_ON) return send(res, 200, manifestJson, 'application/manifest+json; charset=utf-8', { ...SECURITY_HEADERS, 'Cache-Control': 'public, max-age=3600' });
+    // The worker is always checked fresh, so a change (or PWA=off) reaches installed apps quickly.
+    if (p === '/sw.js') return send(res, 200, PWA_ON ? swJs : swOffJs, 'application/javascript; charset=utf-8', { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
+    if (p === '/offline') return send(res, 200, offlineHtml, HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache', 'X-Robots-Tag': 'noindex' });
     if (IMAGES[p]) return send(res, 200, IMAGES[p][0], IMAGES[p][1], { ...SECURITY_HEADERS, 'Cache-Control': 'public, max-age=86400' });
 
     // Read-only shared dashboards: no login, the secret in the link picks the site.

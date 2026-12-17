@@ -1333,3 +1333,95 @@ test('tracker: background tabs give no loading time, form clicks are not rage', 
   p.clicks(p.el('div', 'price'), 3, 400);
   assert.equal(p.sent.filter(m => m.n === '$rage').length, 1);
 });
+
+// Width and height of a WebP picture, from whichever of its three header kinds it has.
+const webpSize = b => {
+  const kind = b.toString('ascii', 12, 16);
+  if (kind === 'VP8X') return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+  if (kind === 'VP8L') { const n = b.readUInt32LE(21); return [1 + (n & 0x3fff), 1 + ((n >> 14) & 0x3fff)]; }
+  return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+};
+
+test('installable app: manifest, icons, worker and offline page', async () => {
+  const m = await fetch(base + '/manifest.webmanifest');
+  assert.equal(m.status, 200);
+  assert.match(m.headers.get('content-type'), /application\/manifest\+json/);
+  const man = await m.json();
+  assert.equal(man.display, 'standalone');
+  assert.equal(man.start_url, '/login');
+  assert.ok(man.icons.some(i => i.purpose === 'maskable' && i.sizes === '512x512'));
+  assert.ok(man.icons.some(i => i.purpose === 'any' && i.sizes === '192x192'));
+  // Every picture the manifest names is served, with the size it claims.
+  const pics = [...man.icons, ...man.shortcuts.flatMap(s => s.icons), ...man.screenshots];
+  for (const pic of pics) {
+    const r = await fetch(base + pic.src);
+    assert.equal(r.status, 200, pic.src);
+    const buf = Buffer.from(await r.arrayBuffer());
+    const [w, h] = pic.sizes.split('x').map(Number);
+    if (pic.type === 'image/png') assert.deepEqual([buf.readUInt32BE(16), buf.readUInt32BE(20)], [w, h], pic.src);
+    else assert.deepEqual(webpSize(buf), [w, h], pic.src);
+  }
+  // Each page carries the app tags once; the dashboard and settings load the install script.
+  const home = (await req('/home')).data;
+  assert.equal(home.split('rel="manifest"').length, 2);
+  assert.equal(home.split('rel="apple-touch-icon"').length, 2);
+  assert.match(home, /<script src="\/pwa.js" defer><\/script>/);
+  assert.match((await req('/login')).data, /rel="manifest"/);
+  const { cookie } = await req('/api/signup', { method: 'POST', body: { email: 'pwa@example.com', password: 'correct horse battery' }, origin: base });
+  for (const p of ['/', '/settings']) assert.match((await req(p, { cookie })).data, /src="\/pwa.js"/, p);
+
+  const sw = await fetch(base + '/sw.js');
+  assert.equal(sw.status, 200);
+  assert.equal(sw.headers.get('cache-control'), 'no-cache');
+  assert.match(sw.headers.get('content-type'), /javascript/);
+  const off = await fetch(base + '/offline');
+  assert.equal(off.status, 200);
+  const offHtml = await off.text();
+  assert.match(offHtml, /You're offline/);
+  assert.doesNotMatch(offHtml, /pwa\.js|rel="manifest"/);
+  assert.equal((await fetch(base + '/offline.js')).status, 200);
+});
+
+test('app worker: only pages fall back to the offline page; API and other files are never touched', async () => {
+  const vm = require('node:vm');
+  const code = await (await fetch(base + '/sw.js')).text();
+  const on = {};
+  const stored = new Map();
+  let online = true;
+  const ctx = {
+    self: { location: { origin: 'https://stats.example.com' }, addEventListener: (t, f) => { on[t] = f; },
+      skipWaiting: async () => {}, clients: { claim: async () => {} }, registration: { navigationPreload: { enable: async () => {} } } },
+    caches: {
+      open: async () => ({ addAll: async list => list.forEach(u => stored.set(u, `cached ${u}`)) }),
+      keys: async () => ['vasera-offline-v0', 'vasera-offline-v1', 'other-app'],
+      delete: async k => { stored.set(`deleted ${k}`, true); },
+      match: async u => stored.get(typeof u === 'string' ? u : u.url) || undefined,
+    },
+    fetch: async r => { if (!online) throw new TypeError('offline'); return `network ${r.url || r}`; },
+    URL, Response: { error: () => 'error' },
+  };
+  vm.runInNewContext(code, ctx);
+  const wait = [];
+  on.install({ waitUntil: p => wait.push(p) });
+  on.activate({ waitUntil: p => wait.push(p) });
+  await Promise.all(wait);
+  assert.equal(stored.get('/offline'), 'cached /offline');
+  assert.ok(stored.get('deleted vasera-offline-v0') && !stored.has('deleted other-app') && !stored.has('deleted vasera-offline-v1'));
+
+  const fire = (url, mode = 'cors', method = 'GET') => {
+    let answer = null;
+    on.fetch({ request: { url: `https://stats.example.com${url}`, mode, method }, preloadResponse: Promise.resolve(undefined), respondWith: p => { answer = p; } });
+    return answer;
+  };
+  // Online, a page comes from the network; offline, the kept offline page answers instead.
+  assert.equal(await fire('/settings', 'navigate'), 'network https://stats.example.com/settings');
+  online = false;
+  assert.equal(await fire('/settings', 'navigate'), 'cached /offline');
+  assert.equal(await fire('/offline.js'), 'cached /offline.js');
+  // Data, the tracker, styles and other sites are left to the browser: no respondWith at all.
+  for (const u of ['/api/stats?site=a.com', '/api/sites', '/app.css', '/dashboard.js', '/js/naDtG_ezhqdNPpfK.js', '/e']) assert.equal(fire(u), null, u);
+  assert.equal(fire('/api/me', 'cors', 'POST'), null);
+  let other = null;
+  on.fetch({ request: { url: 'https://cdn.example.org/x.js', mode: 'cors', method: 'GET' }, respondWith: p => { other = p; } });
+  assert.equal(other, null);
+});

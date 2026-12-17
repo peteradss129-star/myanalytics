@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Offline · {{APP_NAME}}</title>
+<style>
+:root { --bg: #F7F3EC; --card: #FFFFFF; --text: #1D1B18; --muted: #6E6A63; --line: #E8E2D8; --accent: #CF2F22; --wash: rgba(207, 47, 34, .1); --good: #1F7A4D; --ink: #FFFFFF; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --bg: #0E0F13; --card: #16171D; --text: #EDECEA; --muted: #9C9AA3; --line: #272832; --accent: #FF5A47; --wash: rgba(255, 90, 71, .14); --good: #4CC38A; --ink: #1A0E0A; } }
+:root[data-theme=dark] { --bg: #0E0F13; --card: #16171D; --text: #EDECEA; --muted: #9C9AA3; --line: #272832; --accent: #FF5A47; --wash: rgba(255, 90, 71, .14); --good: #4CC38A; --ink: #1A0E0A; }
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+  background: radial-gradient(700px 500px at 85% -10%, var(--wash), transparent 70%), var(--bg); color: var(--text);
+  font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+main { width: min(460px, 100%); text-align: center; }
+.logo { width: 52px; height: 52px; }
+.logo.dark { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .logo.light { display: none; } :root:not([data-theme=light]) .logo.dark { display: inline; } }
+:root[data-theme=dark] .logo.light { display: none; } :root[data-theme=dark] .logo.dark { display: inline; }
+.card { margin-top: 22px; background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 22px 22px 18px; box-shadow: 0 12px 40px rgba(40, 30, 20, .08); }
+.pulse { width: 100%; height: auto; display: block; }
+.pulse .grid { stroke: var(--line); stroke-width: 1; }
+.pulse .line { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 760; stroke-dashoffset: 760; animation: draw 2.6s cubic-bezier(.6, 0, .3, 1) .2s forwards; }
+.pulse .flat { fill: none; stroke: var(--muted); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 6 10; opacity: 0; animation: show .4s 2.6s forwards, crawl 1s linear 2.6s infinite; }
+.pulse .dot { fill: var(--accent); opacity: 0; animation: show .3s 2.7s forwards, blink 1.4s ease-in-out 3s infinite; }
+.pulse .ring { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; animation: ping 1.8s ease-out 3s infinite; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes show { to { opacity: 1; } }
+@keyframes crawl { to { stroke-dashoffset: -16; } }
+@keyframes blink { 50% { opacity: .35; } }
+@keyframes ping { 0% { opacity: .7; transform: scale(.6); } 100% { opacity: 0; transform: scale(2.6); } }
+h1 { margin: 18px 0 6px; font-size: 28px; line-height: 1.15; letter-spacing: -.02em; }
+p { margin: 0 auto; max-width: 36ch; color: var(--muted); }
+.status { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; padding: 7px 14px; border-radius: 999px; background: var(--wash); color: var(--accent); font-weight: 600; font-size: 14px; }
+.status i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: blink 1.2s infinite; }
+.status.ok { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+.status .dots::after { content: ''; animation: dots 1.5s steps(4) infinite; }
+@keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+button { margin-top: 20px; font: inherit; font-weight: 700; padding: 12px 26px; border-radius: 999px; border: 0; background: var(--accent); color: var(--ink); cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--wash); outline-offset: 3px; }
+.tip { margin-top: 14px; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .pulse * { animation: none !important; opacity: 1 !important; stroke-dashoffset: 0 !important; } .status i, .status .dots::after { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo light" src="/logo.svg" alt="{{APP_NAME}}" width="52" height="52"><img class="logo dark" src="/logo-dark.svg" alt="" width="52" height="52">
+  <div class="card" aria-hidden="true">
+    <svg class="pulse" viewBox="0 0 420 130">
+      <line class="grid" x1="0" y1="32" x2="420" y2="32"/><line class="grid" x1="0" y1="72" x2="420" y2="72"/><line class="grid" x1="0" y1="112" x2="420" y2="112"/>
+      <path class="line" d="M6 98 L46 88 L78 94 L110 62 L142 74 L176 40 L206 58 L236 22 L262 50 L280 72"/>
+      <path class="flat" d="M280 72 L404 72"/>
+      <circle class="ring" cx="280" cy="72" r="7"/><circle class="dot" cx="280" cy="72" r="6"/>
+    </svg>
+  </div>
+  <h1 id="title">You're offline</h1>
+  <p id="text">Your stats are safe on our servers, and they keep counting visitors while you're away. We'll pick up right here when you're back.</p>
+  <div class="status" id="status" role="status"><i></i><span>Waiting for connection<span class="dots"></span></span></div>
+  <div><button type="button" id="retry">Try again</button></div>
+  <p class="tip" id="tip">Check your Wi-Fi or mobile data.</p>
+</main>
+<script src="/offline.js"></script>
+</body>
+</html>
