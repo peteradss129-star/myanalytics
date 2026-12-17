@@ -180,6 +180,7 @@
       <div class="chart" id="chart"></div>
       <div class="tooltip hidden" id="tooltip" role="status"></div>
       <table class="sr-only" id="chart-table"></table>
+      <p class="imported-note hidden" id="imported-note"></p>
     </section>
 
     <div class="grid">
@@ -259,6 +260,21 @@
         <div id="frust-body"></div>
       </section>
     </div>
+
+    <section class="card ga-card hidden" id="ga-import" aria-labelledby="ga-title">
+      <div class="ga-head">
+        <div>
+          <h2 id="ga-title">Bring your Google Analytics history</h2>
+          <p class="muted">Copy your past numbers from Google Analytics 4, so your charts don't start from zero.</p>
+        </div>
+        <div class="ga-art" aria-hidden="true">
+          <span class="ga-old"><i></i><i></i><i></i></span>
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 12h15m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="ga-new"><i></i><i></i><i></i></span>
+        </div>
+      </div>
+      <div id="ga-body" aria-live="polite"></div>
+    </section>
 
     <section class="card setup">
       <h2>Tracking code</h2>

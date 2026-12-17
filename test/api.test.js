@@ -12,6 +12,8 @@ process.env.ADMIN_EMAIL = 'owner@example.com';
 process.env.BASE_URL = 'https://stats.example.com';
 process.env.TRIAL_SITES = '1000';   // most tests add many sites on a trial account
 process.env.TRIAL_PAGEVIEWS = '1000000';   // ...and send many pageviews
+process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';   // Google Analytics import, against a fake Google
+process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
 
 const mailer = require('../mailer');
 const { detectBot, runHealth, checkAlerts, onTelegramMessage, resetRateLimits, server, normalizeDomain, sourceName, channelOf, sourceFrom } = require('../server');
@@ -1103,4 +1105,120 @@ test("each site has its own tracking file with its settings built in", async () 
     const r = await monitor.checkInstall('other-site.com', { allowPrivate: true, url, domainOfScript });
     assert.equal(r.code, 'mismatch'); assert.equal(r.found_domain, 'own-file.com');
   } finally { site.close(); }
+});
+
+
+test('Google Analytics import: sign in, pick a property, see the history in the dashboard', async () => {
+  const http = require('node:http');
+  const ga = require('../gaimport');
+  resetRateLimits();
+  // A fake Google: token, account list, reports, revoke.
+  const calls = { revoked: [], reports: 0 };
+  const REPORT_ROWS = {
+    'date': [[['20240101'], [10, 25, 12, 0.5, 60]], [['20240102'], [20, 40, 22, 0.25, 120]]],
+    'date,pagePath': [[['20240101', '/blog?x=1'], [6, 15]], [['20240102', '/'], [20, 40]], [['20240102', '(not set)'], [1, 1]]],
+    'date,landingPage': [[['20240101', '/blog'], [6]]],
+    'date,sessionSource,sessionMedium': [[['20240101', 'google', 'organic'], [5]], [['20240101', 'www.google.com', 'referral'], [2]], [['20240101', '(direct)', '(none)'], [3]]],
+    'date,countryId': [[['20240101', 'IN'], [10]]],
+    'date,deviceCategory': [[['20240101', 'mobile'], [10]]],
+    'date,browser': [[['20240101', 'Android Webview'], [4]], [['20240101', 'Chrome'], [6]]],
+    'date,operatingSystem': [[['20240101', 'Macintosh'], [10]]],
+  };
+  const google = http.createServer(async (q, r) => {
+    let body = ''; for await (const c of q) body += c;
+    const send = (st, o) => { r.writeHead(st, { 'Content-Type': 'application/json' }); r.end(JSON.stringify(o)); };
+    if (q.url === '/token') {
+      const f = new URLSearchParams(body);
+      if (f.get('code') !== 'good-code' || f.get('client_secret') !== 'test-secret') return send(400, { error: 'invalid_grant' });
+      return send(200, { access_token: 'tok-1', expires_in: 3599 });
+    }
+    if (q.url === '/revoke') { calls.revoked.push(new URLSearchParams(body).get('token')); return send(200, {}); }
+    if (q.headers.authorization !== 'Bearer tok-1') return send(401, { error: { message: 'no' } });
+    if (q.url.startsWith('/admin')) return send(200, { accountSummaries: [{ displayName: 'My company',
+      propertySummaries: [{ property: 'properties/123', displayName: 'Main site' }] }] });
+    const m = /^\/data\/properties\/(\d+):runReport$/.exec(q.url);
+    if (m) {
+      if (m[1] !== '123') return send(403, { error: { message: 'denied' } });
+      calls.reports++;
+      const rq = JSON.parse(body);
+      const rows = REPORT_ROWS[rq.dimensions.map(d => d.name).join(',')] || [];
+      return send(200, { rowCount: rows.length, rows: rows.map(([d, mt]) => ({
+        dimensionValues: d.map(value => ({ value })), metricValues: mt.map(v => ({ value: String(v) })) })) });
+    }
+    send(404, {});
+  });
+  await new Promise(r => google.listen(0, '127.0.0.1', r));
+  const g = `http://127.0.0.1:${google.address().port}`;
+  Object.assign(ga.urls, { auth: g + '/auth', token: g + '/token', revoke: g + '/revoke', admin: g + '/admin', data: g + '/data' });
+  try {
+    const gina = (await req('/api/signup', { method: 'POST', body: { email: 'ga-import@example.com', password: 'ga-import-pass' } })).cookie;
+    assert.equal((await req('/api/sites', { method: 'POST', cookie: gina, body: { domain: 'ga-site.com' } })).status, 201);
+    const info0 = (await req('/api/ga?site=ga-site.com', { cookie: gina })).data;
+    assert.equal(info0.available, true); assert.equal(info0.imported, null);
+
+    // To Google and back.
+    const go = await req('/ga/connect?site=ga-site.com', { cookie: gina });
+    assert.equal(go.status, 302);
+    const auth = new URL(go.location);
+    assert.equal(auth.origin + auth.pathname, g + '/auth');
+    assert.equal(auth.searchParams.get('scope'), 'https://www.googleapis.com/auth/analytics.readonly');
+    assert.equal(auth.searchParams.get('redirect_uri'), 'https://stats.example.com/ga/callback');
+    const state = auth.searchParams.get('state');
+    // Someone else can't finish this sign-in, and a state works only once.
+    assert.equal((await req(`/ga/callback?code=good-code&state=${state}`, { cookie: await carolCookie() })).location, '/');
+    const go2 = new URL((await req('/ga/connect?site=ga-site.com', { cookie: gina })).location);
+    const back = await req(`/ga/callback?code=good-code&state=${go2.searchParams.get('state')}`, { cookie: gina });
+    assert.match(back.location, /^\/\?site=ga-site\.com&ga=[\w-]+#ga-import$/);
+    assert.equal((await req(`/ga/callback?code=good-code&state=${go2.searchParams.get('state')}`, { cookie: gina })).location, '/');
+    const key = new URL(back.location, 'https://x').searchParams.get('ga');
+    const denied = (await req(`/ga/callback?error=access_denied&state=${new URL((await req('/ga/connect?site=ga-site.com', { cookie: gina })).location).searchParams.get('state')}`, { cookie: gina })).location;
+    assert.match(denied, /ga_error=denied/);
+
+    const picked = (await req(`/api/ga?site=ga-site.com&key=${key}`, { cookie: gina })).data;
+    assert.deepEqual(picked.properties, [{ id: '123', name: 'Main site', account: 'My company' }]);
+    assert.equal((await req(`/api/ga?site=ga-site.com&key=${key}`, { cookie: await carolCookie() })).status, 404);
+    assert.equal((await req('/api/ga', { method: 'POST', cookie: gina, body: { site: 'ga-site.com', key, property: '999' } })).status, 400);
+    const started = await req('/api/ga', { method: 'POST', cookie: gina, body: { site: 'ga-site.com', key, property: '123' } });
+    assert.equal(started.status, 202);
+    let info;
+    for (let i = 0; i < 100; i++) {
+      info = (await req('/api/ga?site=ga-site.com', { cookie: gina })).data;
+      if (info.job.state !== 'running') break;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    assert.equal(info.job.state, 'done', info.job.error);
+    assert.deepEqual(info.imported, { from: '2024-01-01', to: '2024-01-02' });
+    assert.equal(calls.reports, 8);
+    assert.deepEqual(calls.revoked, ['tok-1']);   // access handed back after the import
+    // The key was used up.
+    assert.equal((await req('/api/ga', { method: 'POST', cookie: gina, body: { site: 'ga-site.com', key, property: '123' } })).status, 400);
+
+    // The dashboard shows the history, with names matching live data.
+    const st = (await req('/api/stats?site=ga-site.com&from=2024-01-01&to=2024-01-02', { cookie: gina })).data;
+    assert.equal(st.visitors, 30); assert.equal(st.pageviews, 65); assert.equal(st.visits, 34);
+    assert.equal(st.bounce_rate, 35); assert.equal(st.visit_duration, 99);
+    assert.deepEqual(st.imported, { included: true, from: '2024-01-01', to: '2024-01-02' });
+    assert.deepEqual(st.series.map(p => p.visitors), [10, 20]);
+    const lab = list => Object.fromEntries(list.map(r => [r.label, r.visitors]));
+    assert.deepEqual(lab(st.pages), { '/': 20, '/blog': 6 });
+    assert.deepEqual(lab(st.entry_pages), { '/blog': 6 });
+    assert.deepEqual(lab(st.sources), { 'Google': 7, 'Direct / None': 3 });
+    assert.deepEqual(lab(st.channels), { 'Organic Search': 7, 'Direct': 3 });
+    assert.deepEqual(lab(st.countries), { IN: 10 });
+    assert.deepEqual(lab(st.devices), { Mobile: 10 });
+    assert.deepEqual(lab(st.browsers), { Chrome: 10 });
+    assert.deepEqual(lab(st.os), { macOS: 10 });
+    // The next period compares against it too.
+    const next = (await req('/api/stats?site=ga-site.com&from=2024-01-03&to=2024-01-04', { cookie: gina })).data;
+    assert.equal(next.imported, null); assert.equal(next.changes.visitors, -100);
+    assert.deepEqual(next.series.map(p => p.prev.visitors), [10, 20]);
+    // Filters leave imported days out.
+    const f = (await req('/api/stats?site=ga-site.com&from=2024-01-01&to=2024-01-02&filters=' + encodeURIComponent('{"country":"IN"}'), { cookie: gina })).data;
+    assert.equal(f.visitors, 0); assert.equal(f.imported.included, false);
+
+    // Remove it again.
+    const rm = await req('/api/ga?site=ga-site.com', { method: 'DELETE', cookie: gina });
+    assert.equal(rm.data.imported, null);
+    assert.equal((await req('/api/stats?site=ga-site.com&from=2024-01-01&to=2024-01-02', { cookie: gina })).data.visitors, 0);
+  } finally { google.close(); }
 });

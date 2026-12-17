@@ -1321,12 +1321,118 @@
     });
   }
 
+  // ---------- Google Analytics import ----------
+  // Back from Google's sign-in the URL carries ?ga=<key> (or ?ga_error=...); keep it, then tidy the URL.
+  const gaBack = { key: qs.get('ga'), error: qs.get('ga_error') };
+  if (gaBack.key || gaBack.error) {
+    const u = new URL(location.href); u.searchParams.delete('ga'); u.searchParams.delete('ga_error');
+    history.replaceState(null, '', u.pathname + u.search);
+  }
+  const GA_ERRORS = {
+    denied: 'Google Analytics wasn\'t connected, because access wasn\'t allowed on Google\'s page. Try again and allow read-only access.',
+    none: 'This Google account has no Google Analytics 4 properties. Sign in with the account that owns your Google Analytics.',
+    failed: 'We couldn\'t finish signing in to Google. Try again.',
+  };
+  let gaPoll = null, gaSite = null;
+  const dayText = d => fmtDay(d, true);
+  function gaRender(info, site) {
+    const card = $('ga-import'), body = $('ga-body');
+    if (site !== state.site) return;
+    card.classList.toggle('hidden', !info.available);
+    if (!info.available) return;
+    body.textContent = '';
+    clearTimeout(gaPoll);
+    const connect = (label, primary = true) => {
+      const a = el('a', primary ? 'primary' : 'ghost', label); a.href = '/ga/connect?site=' + encodeURIComponent(site); return a;
+    };
+    const actions = (...kids) => { const d = el('div', 'ga-actions'); kids.forEach(k => d.appendChild(k)); return d; };
+    const msg = (text, cls = 'muted') => el('p', 'ga-msg ' + cls, text);
+    const job = info.job;
+    if (gaBack.error && site === (qs.get('site') || state.site)) { body.appendChild(msg(GA_ERRORS[gaBack.error] || GA_ERRORS.failed, 'error')); gaBack.error = null; }
+
+    if (info.properties && info.properties.length) {
+      // Signed in: pick the property to copy.
+      const pick = el('div', 'ga-pick');
+      const lab = el('label', null, 'Google Analytics property'); lab.htmlFor = 'ga-prop';
+      const sel = el('select'); sel.id = 'ga-prop';
+      for (const p of info.properties) { const o = el('option', null, (p.account ? p.account + ' › ' : '') + p.name); o.value = p.id; sel.appendChild(o); }
+      pick.append(lab, sel, msg(`We copy everything up to ${dayText(info.last_day)}. Days after that are already counted here.` +
+        (info.imported ? ' This replaces the data you imported before.' : '')));
+      const go = el('button', 'primary', 'Start import'); go.type = 'button';
+      const err = msg('', 'error');
+      go.addEventListener('click', () => {
+        go.disabled = true; err.textContent = '';
+        api('/api/ga', { method: 'POST', body: JSON.stringify({ site, key: gaBack.key, property: sel.value }) })
+          .then(i => { gaBack.key = null; gaRender(i, site); })
+          .catch(e => { go.disabled = false; err.textContent = e.message; });
+      });
+      const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button';
+      cancel.addEventListener('click', () => { gaBack.key = null; gaLoad(site); });
+      body.append(pick, actions(go, cancel), err);
+      return;
+    }
+    if (job && job.state === 'running') {
+      const bar = el('div', 'ga-progress'), fill = el('i'); fill.style.width = Math.max(4, Math.round(job.step / (job.steps || 1) * 100)) + '%';
+      bar.appendChild(fill);
+      body.append(msg(`Importing from ${job.property}…`, ''), bar, msg(`Step ${job.step} of ${job.steps}. This usually takes a minute or two; you can leave this page.`));
+      gaPoll = setTimeout(() => gaLoad(site), 3000);
+      return;
+    }
+    if (info.imported) {
+      const done = el('p', 'ga-done');
+      done.append(el('b', null, '✓'), el('span', null, `Imported ${dayText(info.imported.from)} – ${dayText(info.imported.to)}` + (job ? ` from ${job.property}` : '') + '.'));
+      const rm = el('button', 'ghost danger', 'Remove imported data'); rm.type = 'button';
+      rm.addEventListener('click', () => {
+        if (!confirm('Remove the imported Google Analytics data for ' + site + '? Visits recorded here are not touched.')) return;
+        rm.disabled = true;
+        api('/api/ga?site=' + encodeURIComponent(site), { method: 'DELETE' }).then(i => { gaRender(i, site); load(); })
+          .catch(e => { rm.disabled = false; alert(e.message); });
+      });
+      body.append(done, msg('These days show up in your charts and lists. Filters leave them out, because Google only gave daily totals.'),
+        actions(connect('Import again', false), rm));
+      if (job && job.state === 'failed') body.appendChild(msg(job.error, 'error'));
+      return;
+    }
+    if (job && job.state === 'failed') body.appendChild(msg(job.error, 'error'));
+    if (job && job.state === 'done' && job.error) body.appendChild(msg(job.error, 'error'));
+    const lists = el('div', 'ga-lists');
+    const list = (cls, title, items) => {
+      const d = el('div', cls); d.appendChild(el('h3', null, title));
+      const ul = el('ul'); items.forEach(t => ul.appendChild(el('li', null, t))); d.appendChild(ul); return d;
+    };
+    lists.append(list('yes', 'What comes over', ['Visitors, pageviews, bounce rate and visit time, day by day', 'Top pages and entry pages',
+      'Sources and channels', 'Countries, devices, browsers and operating systems']),
+      list('no', 'What stays behind', ['Anything about individual people', 'Events and goals', 'Ad and conversion tracking']));
+    body.append(lists, actions(connect('Connect Google Analytics'),
+      el('span', 'muted small', 'Read-only access. We read the daily totals once, then hand the access back to Google.')));
+  }
+  function gaLoad(site) {
+    if (SHARE || !site) return;
+    const k = gaBack.key ? '&key=' + encodeURIComponent(gaBack.key) : '';
+    api('/api/ga?site=' + encodeURIComponent(site) + k).then(i => {
+      const wasRunning = $('ga-body').querySelector('.ga-progress');
+      gaRender(i, site);
+      if (wasRunning && !(i.job && i.job.state === 'running')) load();   // finished: redraw with the imported days
+      if ((gaBack.key || location.hash === '#ga-import') && !$('ga-import').classList.contains('hidden')) {
+        $('ga-import').scrollIntoView({ block: 'center' });
+        if (location.hash === '#ga-import') history.replaceState(null, '', location.pathname + location.search);
+      }
+    }).catch(() => {});
+  }
+  function renderImportedNote(d) {
+    const n = $('imported-note');
+    const im = d.imported;
+    n.classList.toggle('hidden', !im);
+    if (im) n.textContent = im.included ? 'Includes numbers imported from Google Analytics for days before this site was tracked here.'
+      : 'Imported Google Analytics numbers are left out while a filter is on.';
+  }
+
   // ---------- Loading ----------
   let seq = 0;
   function load() {
     if (!state.site) return;
     const my = ++seq;
-    if (!SHARE) renderScript();
+    if (!SHARE) { renderScript(); if (gaSite !== state.site) { gaSite = state.site; gaLoad(state.site); } }
     renderServerSnippet();
     $('stats').classList.add('loading');
     const p = new URLSearchParams({ site: state.site, from: state.from, to: state.to,
@@ -1336,6 +1442,7 @@
     p.delete('site');
     return api(endpoint('stats', state.site) + p).then(d => {
       if (my !== seq) return;
+      renderImportedNote(d);
       $('stats').classList.remove('loading');
       setLive(d.realtime);
       renderBotsPill(d.bots);

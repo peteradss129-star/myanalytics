@@ -40,6 +40,7 @@ function legalPages({ app, base, trialDays, plans, trialPageviews, trialSites = 
 <li><b>Account:</b> e-mail address, optional name, and your password (stored only as a salted scrypt hash).</li>
 <li><b>Websites</b> you add, and settings such as goals, funnels, share links, alerts and short links.</li>
 <li><b>Telegram</b> chat ID, only if you connect Telegram alerts.</li>
+<li><b>Google Analytics import</b>, only if you use it: you sign in with Google and allow read-only access to Google Analytics. We use that access once, to read daily totals (visitors, pageviews, visits, bounces, visit time, pages, sources, countries, devices, browsers and operating systems) of the property you pick, then hand the access back to Google. We never store your Google password or the access token on disk, and we read no data about individual people. The copied totals are kept with your website's statistics until you remove them (Remove imported data), the website or your account. ${esc(app)}'s use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</li>
 <li><b>Payments</b> are handled by our payment partner (for example Razorpay). We receive the payment status, plan and amount. We never see or store full card numbers, UPI PINs or bank passwords.</li>
 <li><b>Login cookie:</b> one cookie that keeps you logged in to the dashboard, and one that remembers light or dark mode. No advertising or tracking cookies.</li>
 </ul>
@@ -53,6 +54,7 @@ function legalPages({ app, base, trialDays, plans, trialPageviews, trialSites = 
 <li>Server hosting (DigitalOcean) where the database is stored.</li>
 <li>E-mail delivery (Brevo or Resend) for account and alert e-mails.</li>
 <li>Telegram, only for alerts you switch on.</li>
+<li>Google, only when you import from Google Analytics: we receive data from Google; we send Google nothing about you or your visitors.</li>
 <li>Our payment partner (for example Razorpay) for payments.</li>
 </ul>
 <p>We may disclose information when required by law or to protect our rights, users or the public.</p>

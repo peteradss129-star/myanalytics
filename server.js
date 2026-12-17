@@ -9,6 +9,7 @@ const geoip = require('./geoip');
 const mailer = require('./mailer');
 const telegram = require('./telegram');
 const monitor = require('./monitor');
+const ga = require('./gaimport');
 const { legalPages } = require('./legal');
 
 const PORT = Number(process.env.PORT || 8000);
@@ -21,6 +22,9 @@ const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 const SIGNUPS_OPEN = process.env.SIGNUPS !== 'closed';
 // Product name shown in the dashboard and login pages.
 const APP_NAME = (process.env.APP_NAME || 'Analytics').slice(0, 40);
+// Google Analytics import (optional): an OAuth client from Google Cloud. Without it the feature is hidden.
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
+const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const TRIAL_DAYS = Math.max(0, Number(process.env.TRIAL_DAYS || 14));
 // Links in the account menu; each is hidden when not set.
 const httpsUrl = v => (/^https:\/\/[^\s"'<>]+$/.test(v || '') ? v : null);
@@ -241,6 +245,26 @@ moveOldPlans();
   if (!cols.has('script_opts')) db.exec('ALTER TABLE sites ADD COLUMN script_opts TEXT');   // JSON; NULL = everything on
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sites_script ON sites(script_id)');
 }
+// Numbers copied from Google Analytics: daily totals only, one row per day, kind and label.
+// kind: total (label '') | page | entry | source | channel | country | device | browser | os.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS imported (
+    domain TEXT NOT NULL REFERENCES sites(domain) ON DELETE CASCADE,
+    day TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL,
+    visitors INTEGER NOT NULL DEFAULT 0, pageviews INTEGER NOT NULL DEFAULT 0, visits INTEGER NOT NULL DEFAULT 0,
+    bounces INTEGER NOT NULL DEFAULT 0, duration INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (domain, kind, day, label)
+  );
+  CREATE TABLE IF NOT EXISTS ga_imports (
+    domain TEXT PRIMARY KEY REFERENCES sites(domain) ON DELETE CASCADE,
+    property TEXT NOT NULL, property_name TEXT, state TEXT NOT NULL,   -- running | done | failed
+    started_at INTEGER NOT NULL, finished_at INTEGER, from_day TEXT, to_day TEXT,
+    step INTEGER NOT NULL DEFAULT 0, steps INTEGER NOT NULL DEFAULT 0, error TEXT
+  );
+`);
+// An import can't outlive the server (its Google token lived in memory only).
+db.prepare("UPDATE ga_imports SET state = 'failed', finished_at = ?, error = ? WHERE state = 'running'")
+  .run(Date.now(), 'The import stopped when the server restarted. Connect Google Analytics again to finish it.');
 {
   // 'server' = sent by the site's server snippet (crawlers that don't run JavaScript); NULL = tracker script.
   const cols = new Set(db.prepare('PRAGMA table_info(bots)').all().map(c => c.name));
@@ -698,6 +722,8 @@ async function handleDeleteAccount(req, res, user) {
       db.prepare('DELETE FROM vitals WHERE domain = ?').run(domain);
       db.prepare('DELETE FROM clicks WHERE domain = ?').run(domain);
       db.prepare('DELETE FROM funnels WHERE domain = ?').run(domain);
+      db.prepare('DELETE FROM imported WHERE domain = ?').run(domain);
+      db.prepare('DELETE FROM ga_imports WHERE domain = ?').run(domain);
     }
     db.prepare('DELETE FROM sites WHERE user_id = ?').run(user.id);
     db.prepare('DELETE FROM logins WHERE user_id = ?').run(user.id);
@@ -752,6 +778,85 @@ function siteTracker(id) {
   return Buffer.from(trackerJs.toString().replace('var C = {};', `var C = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};`));
 }
 
+// ---------- Google Analytics import ----------
+const GA_REDIRECT = `${BASE_URL}/ga/callback`;
+const gaStates = new Map();    // OAuth state -> { userId, domain, exp }: the sign-in we sent to Google
+const gaPending = new Map();   // key -> { userId, domain, token, expiresAt, props, exp }: signed in, property not picked yet
+const gaJobs = new Set();      // domains with an import running in this process
+const sweep = m => { const now = Date.now(); for (const [k, v] of m) if (v.exp < now) m.delete(k); };
+const isoDay = ms => new Date(ms).toISOString().slice(0, 10);
+
+// The import stops the day before this site's first visit was recorded here, so no day is counted twice.
+function gaLastDay(domain, now = Date.now()) {
+  const first = db.prepare('SELECT MIN(ts) AS t FROM events WHERE domain = ?').get(domain).t;
+  return isoDay((first || now) - DAY);
+}
+
+function gaInfo(domain) {
+  const job = db.prepare('SELECT * FROM ga_imports WHERE domain = ?').get(domain);
+  const range = db.prepare("SELECT MIN(day) AS a, MAX(day) AS b FROM imported WHERE domain = ? AND kind = 'total'").get(domain);
+  return {
+    available: !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
+    job: job ? { state: job.state, property: job.property_name || job.property, started_at: job.started_at, finished_at: job.finished_at,
+      step: job.step, steps: job.steps, error: job.error } : null,
+    imported: range.a ? { from: range.a, to: range.b } : null,
+    last_day: gaLastDay(domain),
+  };
+}
+
+const gaNames = (src, medium) => {
+  const source = /^\(direct\)$|^\(not set\)$|^$/.test(src) ? DIRECT : sourceName(src);
+  const m = /^\((none|not set)\)$/.test(medium) ? '' : medium;
+  return { source, channel: channelOf(source, m) };
+};
+
+// Copies every report into `imported`, replacing an earlier import. Runs in the background.
+async function runGaImport(domain, prop, token) {
+  const from = ga.FIRST_DAY, to = gaLastDay(domain);
+  const steps = ga.REPORTS.length;
+  db.prepare(`INSERT INTO ga_imports(domain, property, property_name, state, started_at, step, steps) VALUES (?, ?, ?, 'running', ?, 0, ?)
+    ON CONFLICT(domain) DO UPDATE SET property = excluded.property, property_name = excluded.property_name, state = 'running',
+    started_at = excluded.started_at, finished_at = NULL, from_day = NULL, to_day = NULL, step = 0, steps = excluded.steps, error = NULL`)
+    .run(domain, prop.id, prop.name, Date.now(), steps);
+  gaJobs.add(domain);
+  try {
+    if (to < from) throw new ga.GaError('There is nothing to import: this site was already recorded here before Google Analytics 4 existed.');
+    const fetched = [];
+    for (const [i, r] of ga.REPORTS.entries()) {
+      fetched.push(...ga.toRows(r.kind, await ga.report(token, prop.id, { from, to, ...r }), gaNames));
+      db.prepare('UPDATE ga_imports SET step = ? WHERE domain = ?').run(i + 1, domain);
+    }
+    // Several GA values can share one name here (google and google.com are both "Google"), so add them up.
+    const put = db.prepare(`INSERT INTO imported(domain, day, kind, label, visitors, pageviews, visits, bounces, duration)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(domain, kind, day, label) DO UPDATE SET
+      visitors = visitors + excluded.visitors, pageviews = pageviews + excluded.pageviews, visits = visits + excluded.visits,
+      bounces = bounces + excluded.bounces, duration = duration + excluded.duration`);
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM imported WHERE domain = ?').run(domain);
+      for (const x of fetched) put.run(domain, x.day, x.kind, x.label, x.visitors, x.pageviews, x.visits, x.bounces, x.duration);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    const range = db.prepare("SELECT MIN(day) AS a, MAX(day) AS b FROM imported WHERE domain = ? AND kind = 'total'").get(domain);
+    db.prepare("UPDATE ga_imports SET state = 'done', finished_at = ?, from_day = ?, to_day = ?, error = ? WHERE domain = ?")
+      .run(Date.now(), range.a, range.b, range.a ? null : 'Google Analytics had no visits for this property.', domain);
+  } catch (e) {
+    const msg = e instanceof ga.GaError ? e.message : 'Something went wrong while importing. Try again.';
+    if (!(e instanceof ga.GaError)) console.error('GA import', domain, e);
+    db.prepare("UPDATE ga_imports SET state = 'failed', finished_at = ?, error = ? WHERE domain = ?").run(Date.now(), msg, domain);
+  } finally {
+    gaJobs.delete(domain);
+    ga.revoke(token);
+  }
+}
+
+// Imported numbers for a day range ('YYYY-MM-DD'), or null when there are none.
+function importedTotals(domain, a, b) {
+  const r = db.prepare(`SELECT SUM(visitors) AS visitors, SUM(pageviews) AS pageviews, SUM(visits) AS visits,
+    SUM(bounces) AS bounces, SUM(duration) AS duration FROM imported WHERE domain = ? AND kind = 'total' AND day BETWEEN ? AND ?`).get(domain, a, b);
+  return r.visits || r.visitors || r.pageviews ? r : null;
+}
+
 const domainOfScript = id => (db.prepare('SELECT domain FROM sites WHERE script_id = ?').get(id) || {}).domain || null;
 function ownsSite(user, domain) {
   return !!db.prepare('SELECT 1 FROM sites WHERE domain = ? AND user_id = ?').get(domain, user.id);
@@ -780,6 +885,8 @@ function handleDeleteSite(res, user, domain) {
     db.prepare('DELETE FROM vitals WHERE domain = ?').run(domain);
     db.prepare('DELETE FROM clicks WHERE domain = ?').run(domain);
     db.prepare('DELETE FROM funnels WHERE domain = ?').run(domain);
+    db.prepare('DELETE FROM imported WHERE domain = ?').run(domain);
+    db.prepare('DELETE FROM ga_imports WHERE domain = ?').run(domain);
     db.prepare('DELETE FROM sites WHERE domain = ?').run(domain);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
@@ -1364,19 +1471,37 @@ function scope(domain, start, end, filters) {
 const sessionsSql = w => `SELECT session_id, MIN(ts) AS start, SUM(name = 'pageview') AS pv,
   (MAX(ts) - MIN(ts)) / 1000.0 AS dur FROM events WHERE ${w} GROUP BY session_id HAVING pv > 0`;
 
-function totals(w) {
+// imp: imported Google Analytics totals for the same days (or null), added on top.
+function totals(w, imp) {
   const a = db.prepare(`SELECT COUNT(DISTINCT visitor_id) AS visitors, SUM(name = 'pageview') AS pageviews
     FROM events WHERE ${w.sql}`).get(...w.params);
   const b = db.prepare(`SELECT COUNT(*) AS visits, SUM(pv = 1) AS bounces, AVG(dur) AS dur, SUM(pv) AS pv
     FROM (${sessionsSql(w.sql)})`).get(...w.params);
-  const visits = b.visits || 0;
+  const i = imp || {};
+  const visits = (b.visits || 0) + (i.visits || 0);
+  const pv = (b.pv || 0) + (i.pageviews || 0);
+  const dur = (b.dur || 0) * (b.visits || 0) + (i.duration || 0);
   return {
-    visitors: a.visitors || 0,
+    visitors: (a.visitors || 0) + (i.visitors || 0),
     visits,
-    pageviews: a.pageviews || 0,
-    views_per_visit: visits ? Math.round((b.pv / visits) * 100) / 100 : 0,
-    bounce_rate: visits ? Math.round((b.bounces / visits) * 100) : 0,
-    visit_duration: Math.round(b.dur || 0),
+    pageviews: (a.pageviews || 0) + (i.pageviews || 0),
+    views_per_visit: visits ? Math.round((pv / visits) * 100) / 100 : 0,
+    bounce_rate: visits ? Math.round((((b.bounces || 0) + (i.bounces || 0)) / visits) * 100) : 0,
+    visit_duration: visits ? Math.round(dur / visits) : 0,
+  };
+}
+
+// One point of the chart: live events (e: visitors/pageviews, s: visits) plus imported numbers (im).
+function point(e, s, im = {}) {
+  const visits = (s.visits || 0) + (im.visits || 0);
+  const pv = (s.pv || 0) + (im.pageviews || 0);
+  const dur = (s.dur || 0) * (s.visits || 0) + (im.duration || 0);
+  return {
+    visitors: (e.visitors || 0) + (im.visitors || 0), pageviews: (e.pageviews || 0) + (im.pageviews || 0), visits,
+    // Averages have no value in a bucket without visits (a gap, not 0%).
+    views_per_visit: visits ? Math.round((pv / visits) * 100) / 100 : null,
+    bounce_rate: visits ? Math.round((((s.bounces || 0) + (im.bounces || 0)) / visits) * 100) : null,
+    visit_duration: visits ? Math.round(dur / visits) : null,
   };
 }
 
@@ -1425,9 +1550,17 @@ function funnelResult(w, steps) {
 function stats(domain, q) {
   const { tzo, days, start, end, filters, bucket, prop, funnel } = parseQuery(q);
   const w = scope(domain, start, end, filters);
-  const now = totals(w);
+  // Imported Google Analytics days count too, but only without filters: GA gave us daily totals,
+  // not visits we could filter.
+  const dayOf = ms => new Date(ms + tzo * 60_000).toISOString().slice(0, 10);
+  const fromDay = dayOf(start), toDay = dayOf(end), prevFrom = dayOf(start - days * DAY), prevTo = dayOf(start - 1);
+  const filtered = Object.keys(filters).length > 0;
+  const impNow = importedTotals(domain, fromDay, toDay), impPrev = importedTotals(domain, prevFrom, prevTo);
+  const useImp = !filtered && !!impNow, useImpPrev = !filtered && !!impPrev;
+  const now = totals(w, useImp ? impNow : null);
+  const liveVisitors = useImp ? totals(w).visitors : now.visitors;   // for rates of things GA didn't give us
   const prevW = scope(domain, start - days * DAY, start - 1, filters);
-  const prev = totals(prevW);
+  const prev = totals(prevW, useImpPrev ? impPrev : null);
   const changes = {};
   for (const k of Object.keys(now)) changes[k] = change(now[k], prev[k]);
 
@@ -1438,6 +1571,22 @@ function stats(domain, q) {
       SUM(name = 'pageview') AS pageviews FROM events WHERE ${w.sql} GROUP BY t`).all(...w.params).map(r => [r.t, r]));
   const se = new Map(db.prepare(`SELECT ${key('start')} AS t, COUNT(*) AS visits, SUM(pv) AS pv,
       SUM(pv = 1) AS bounces, AVG(dur) AS dur FROM (${sessionsSql(w.sql)}) GROUP BY t`).all(...w.params).map(r => [r.t, r]));
+  // Imported days, summed per bucket (hours can't be split out of a daily total).
+  const impBuckets = (a, b, shift) => {
+    const m = new Map();
+    if (bucket === 'hour') return m;
+    for (const r of db.prepare(`SELECT day, visitors, pageviews, visits, bounces, duration FROM imported
+        WHERE domain = ? AND kind = 'total' AND day BETWEEN ? AND ?`).all(domain, a, b)) {
+      const d = shift ? isoDay(Date.parse(r.day + 'T00:00:00Z') + shift * DAY) : r.day;
+      const t = bucket === 'month' ? d.slice(0, 7) : d;
+      const x = m.get(t) || { visitors: 0, pageviews: 0, visits: 0, bounces: 0, duration: 0 };
+      for (const k of Object.keys(x)) x[k] += r[k];
+      m.set(t, x);
+    }
+    return m;
+  };
+  const impSeries = useImp ? impBuckets(fromDay, toDay, 0) : new Map();
+  const impPrevSeries = useImpPrev ? impBuckets(prevFrom, prevTo, days) : new Map();
   const series = [];
   const cur = new Date(start + tzo * 60_000);
   const last = end + tzo * 60_000;
@@ -1446,14 +1595,7 @@ function stats(domain, q) {
   while (cur.getTime() <= last && cur.getTime() <= nowShifted) {   // no buckets in the future
     const t = `${cur.getUTCFullYear()}-${pad(cur.getUTCMonth() + 1)}` +
       (bucket === 'month' ? '' : `-${pad(cur.getUTCDate())}`) + (bucket === 'hour' ? ` ${pad(cur.getUTCHours())}:00` : '');
-    const e = ev.get(t) || {}, s = se.get(t) || {};
-    series.push({
-      t, visitors: e.visitors || 0, pageviews: e.pageviews || 0, visits: s.visits || 0,
-      // Averages have no value in a bucket without visits (a gap, not 0%).
-      views_per_visit: s.visits ? Math.round((s.pv / s.visits) * 100) / 100 : null,
-      bounce_rate: s.visits ? Math.round((s.bounces / s.visits) * 100) : null,
-      visit_duration: s.visits ? Math.round(s.dur || 0) : null,
-    });
+    series.push({ t, ...point(ev.get(t) || {}, se.get(t) || {}, impSeries.get(t)) });
     if (bucket === 'hour') cur.setUTCHours(cur.getUTCHours() + 1);
     else if (bucket === 'day') cur.setUTCDate(cur.getUTCDate() + 1);
     else { cur.setUTCDate(1); cur.setUTCMonth(cur.getUTCMonth() + 1); }
@@ -1465,13 +1607,7 @@ function stats(domain, q) {
       SUM(pv = 1) AS bounces, AVG(dur) AS dur FROM (${sessionsSql(prevW.sql)}) GROUP BY t`).all(...prevW.params);
   const pe = new Map(prevEv.map(r => [r.t, r])), ps = new Map(prevSe.map(r => [r.t, r]));
   for (const p of series) {
-    const e = pe.get(p.t) || {}, s = ps.get(p.t) || {};
-    p.prev = {
-      visitors: e.visitors || 0, pageviews: e.pageviews || 0, visits: s.visits || 0,
-      views_per_visit: s.visits ? Math.round((s.pv / s.visits) * 100) / 100 : null,
-      bounce_rate: s.visits ? Math.round((s.bounces / s.visits) * 100) : null,
-      visit_duration: s.visits ? Math.round(s.dur || 0) : null,
-    };
+    p.prev = point(pe.get(p.t) || {}, ps.get(p.t) || {}, impPrevSeries.get(p.t));
   }
 
   const all = (sql) => db.prepare(sql).all(...w.params);
@@ -1488,7 +1624,19 @@ function stats(domain, q) {
       GROUP BY pathname ORDER BY visitors DESC, label LIMIT 50`);
   const goals = all(`SELECT name AS label, COUNT(DISTINCT visitor_id) AS visitors, COUNT(*) AS events
       FROM events WHERE ${w.sql} AND name != 'pageview' GROUP BY name ORDER BY visitors DESC, label LIMIT 50`);
-  for (const g of goals) g.cr = now.visitors ? Math.round((g.visitors / now.visitors) * 1000) / 10 : 0;
+  for (const g of goals) g.cr = liveVisitors ? Math.round((g.visitors / liveVisitors) * 1000) / 10 : 0;
+
+  // Lists with imported rows of the same kind added in, by label.
+  const merged = (list, kind, limit = 50) => {
+    if (!useImp) return list;
+    const m = new Map(list.map(r => [r.label, { ...r }]));
+    for (const r of db.prepare(`SELECT label, SUM(visitors) AS visitors FROM imported WHERE domain = ? AND kind = ?
+        AND day BETWEEN ? AND ? GROUP BY label`).all(domain, kind, fromDay, toDay)) {
+      const x = m.get(r.label);
+      if (x) x.visitors += r.visitors; else m.set(r.label, { label: r.label, visitors: r.visitors });
+    }
+    return [...m.values()].sort((a, b) => b.visitors - a.visitors || String(a.label).localeCompare(String(b.label))).slice(0, limit);
+  };
 
   const propKeys = all(`SELECT j.key AS key, COUNT(DISTINCT visitor_id) AS visitors
       FROM events, json_each(events.props) AS j WHERE ${w.sql} AND props IS NOT NULL
@@ -1534,7 +1682,7 @@ function stats(domain, q) {
     reads: aiNow.reads,
     changes: { visitors: change(aiNow.visitors, aiVisitors(start - days * DAY, start - 1)),
       reads: change(aiNow.reads, aiReads(start - days * DAY, start - 1)) },
-    share: now.visitors ? Math.round((aiNow.visitors / now.visitors) * 1000) / 10 : 0,   // % of all visitors
+    share: liveVisitors ? Math.round((aiNow.visitors / liveVisitors) * 1000) / 10 : 0,   // % of all visitors
     assistants: botQ(`SELECT source AS label, COUNT(DISTINCT visitor_id) AS visitors FROM events
       WHERE domain = ? AND ts >= ? AND ts <= ? AND channel = 'AI Assistants' GROUP BY source ORDER BY visitors DESC, label`),
     crawlers: aiCrawlers(domain, start, end),
@@ -1550,7 +1698,7 @@ function stats(domain, q) {
 
   // Real-user speed and frustration clicks: date range only, like bots.
   const speed = speedStats(domain, start, end);
-  const frustration = clickStats(domain, start, end, now.visitors);
+  const frustration = clickStats(domain, start, end, liveVisitors);
 
   let funnelOut = null;
   if (funnel) {
@@ -1566,13 +1714,16 @@ function stats(domain, q) {
     realtime: db.prepare(`SELECT COUNT(DISTINCT visitor_id) AS n FROM events WHERE domain = ? AND ts >= ?`)
       .get(domain, Date.now() - 5 * 60_000).n,
     series,
-    channels: top('channel'), sources: top('source'), campaigns: top('utm_campaign'), mediums: top('utm_medium'),
-    pages: top('pathname'), entry_pages: edge('ASC'), exit_pages: edge('DESC'),
-    countries: top('country'),
+    channels: merged(top('channel'), 'channel'), sources: merged(top('source'), 'source'),
+    campaigns: top('utm_campaign'), mediums: top('utm_medium'),
+    pages: merged(top('pathname'), 'page'), entry_pages: merged(edge('ASC'), 'entry'), exit_pages: edge('DESC'),
+    countries: merged(top('country'), 'country'),
     regions: place('region'), cities: place('city'),
-    map: all(`SELECT country AS label, COUNT(DISTINCT visitor_id) AS visitors FROM events
-      WHERE ${w.sql} AND name = 'pageview' GROUP BY country`),
-    browsers: top('browser'), os: top('os'), devices: top('device'),
+    map: merged(all(`SELECT country AS label, COUNT(DISTINCT visitor_id) AS visitors FROM events
+      WHERE ${w.sql} AND name = 'pageview' GROUP BY country`), 'country', 300),
+    browsers: merged(top('browser'), 'browser'), os: merged(top('os'), 'os'), devices: merged(top('device'), 'device'),
+    // Google Analytics days in this range: shown (included), or left out because a filter is on.
+    imported: impNow ? { included: useImp, from: fromDay, to: toDay } : null,
     goals,
     prop_keys: propKeys, prop: propKey, props: propValues,
     funnel: funnelOut,
@@ -2109,6 +2260,35 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, withTheme(landingHtml, themeOf(cookies(req).theme || (user && user.theme))), HTML,
         { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
     }
+    // Google Analytics import: off to Google's sign-in, and back.
+    if (p === '/ga/connect' && req.method === 'GET') {
+      if (!user) return redirect(res, '/login');
+      const domain = String(url.searchParams.get('site') || '').toLowerCase();
+      if (!ownsSite(user, domain) || !GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) return redirect(res, '/');
+      sweep(gaStates);
+      const state = crypto.randomBytes(24).toString('base64url');
+      gaStates.set(state, { userId: user.id, domain, exp: Date.now() + 15 * 60_000 });
+      return redirect(res, ga.authUrl({ clientId: GOOGLE_CLIENT_ID, redirectUri: GA_REDIRECT, state }));
+    }
+    if (p === '/ga/callback' && req.method === 'GET') {
+      const st = gaStates.get(String(url.searchParams.get('state') || ''));
+      gaStates.delete(String(url.searchParams.get('state') || ''));
+      if (!st || st.exp < Date.now() || !user || user.id !== st.userId) return redirect(res, '/');
+      const back = q => redirect(res, `/?site=${encodeURIComponent(st.domain)}&${q}#ga-import`);
+      if (!url.searchParams.get('code')) return back('ga_error=denied');
+      try {
+        const t = await ga.exchangeCode({ clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET, redirectUri: GA_REDIRECT, code: String(url.searchParams.get('code')) });
+        const props = await ga.properties(t.token);
+        sweep(gaPending);
+        const key = crypto.randomBytes(24).toString('base64url');
+        gaPending.set(key, { userId: user.id, domain: st.domain, token: t.token, props, exp: Math.min(t.expiresAt - 5 * 60_000, Date.now() + 20 * 60_000) });
+        if (!props.length) { ga.revoke(t.token); gaPending.delete(key); return back('ga_error=none'); }
+        return back(`ga=${key}`);
+      } catch (e) {
+        if (!(e instanceof ga.GaError)) console.error('GA sign-in', e);
+        return back('ga_error=failed');
+      }
+    }
     if (p === '/' || p === '/index.html') {
       return send(res, 200, withTheme(dashboardHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
     }
@@ -2169,6 +2349,40 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'GET') return json(res, 200, userSites(user));
         if (req.method === 'POST') return await handleAddSite(req, res, user);
         if (req.method === 'DELETE') return handleDeleteSite(res, user, String(url.searchParams.get('domain') || '').toLowerCase());
+      }
+      if (p === '/api/ga') {
+        if (req.method === 'GET') {
+          const domain = String(url.searchParams.get('site') || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          const out = gaInfo(domain);
+          // Just back from Google: the properties to pick from (names only, never the token).
+          const pend = gaPending.get(String(url.searchParams.get('key') || ''));
+          if (pend && pend.userId === user.id && pend.domain === domain && pend.exp > Date.now()) out.properties = pend.props;
+          return json(res, 200, out);
+        }
+        if (req.method === 'POST') {
+          const body = (await readJson(req)) || {};
+          const domain = String(body.site || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          const pend = gaPending.get(String(body.key || ''));
+          if (!pend || pend.userId !== user.id || pend.domain !== domain || pend.exp < Date.now()) {
+            return json(res, 400, { error: 'The Google sign-in has expired. Connect Google Analytics again.' });
+          }
+          const prop = pend.props.find(x => x.id === String(body.property || ''));
+          if (!prop) return json(res, 400, { error: 'Pick one of your Google Analytics properties.' });
+          if (gaJobs.has(domain)) return json(res, 409, { error: 'An import for this site is already running.' });
+          gaPending.delete(String(body.key));
+          runGaImport(domain, prop, pend.token);   // in the background; the dashboard polls GET
+          return json(res, 202, gaInfo(domain));
+        }
+        if (req.method === 'DELETE') {
+          const domain = String(url.searchParams.get('site') || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          if (gaJobs.has(domain)) return json(res, 409, { error: 'Wait for the import to finish first.' });
+          db.prepare('DELETE FROM imported WHERE domain = ?').run(domain);
+          db.prepare('DELETE FROM ga_imports WHERE domain = ?').run(domain);
+          return json(res, 200, gaInfo(domain));
+        }
       }
       if (p === '/api/script') {
         if (req.method === 'GET') {
@@ -2320,4 +2534,4 @@ if (require.main === module) {
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, installCheck, checkSetupReminders, checkPlanReminders, planOf, setPlan, PLANS, moveOldPlans, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => { attempts.clear(); usageCache.clear(); gateCache.clear(); } };
+module.exports = { server, db, runGaImport, gaInfo, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, installCheck, checkSetupReminders, checkPlanReminders, planOf, setPlan, PLANS, moveOldPlans, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => { attempts.clear(); usageCache.clear(); gateCache.clear(); } };

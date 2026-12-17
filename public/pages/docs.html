@@ -23,6 +23,7 @@
       <a href="#404">404 pages</a>
       <a href="#spa">Single-page apps</a>
       <a href="#ignore">Ignore your own visits</a>
+      <a href="#import">Import from Google Analytics</a>
       <a href="#options">Script options</a>
       <b>More</b>
       <a href="#ai">AI crawlers</a>
@@ -162,6 +163,19 @@
       <p>Open your website, open the browser console and run:</p>
       <pre class="code"><code>localStorage.setItem('analytics_ignore', 'true')</code></pre>
       <p>Visits from that browser are no longer counted. Run it with <code>'false'</code> to count them again.</p>
+    </section>
+
+    <section id="import">
+      <h2>Import from Google Analytics</h2>
+      <p>Moving from Google Analytics 4? Bring your history along, so your charts don't start from zero.</p>
+      <ol class="doc-steps">
+        <li>Open your site in the dashboard and find <b>Bring your Google Analytics history</b>.</li>
+        <li>Press <b>Connect Google Analytics</b> and sign in with the Google account that can see your Google Analytics. Allow read-only access.</li>
+        <li>Pick the property and press <b>Start import</b>. It usually takes a minute or two.</li>
+      </ol>
+      <p><b>What comes over:</b> visitors, pageviews, visits, bounce rate and visit time for each day; top pages and entry pages; sources and channels; countries, devices, browsers and operating systems.</p>
+      <p><b>What stays behind:</b> anything about individual people, events and goals, and ad or conversion tracking.</p>
+      <p class="doc-note">We copy days up to the day before your site's first visit was recorded here, so no day is counted twice. Imported days are daily totals, so they show up in charts and lists but not while a filter is on. Over a long range, visitors are added up day by day, so someone who came on two days counts twice. Only Google Analytics 4 can be imported: Google deleted the data of the older Universal Analytics in 2024.</p>
     </section>
 
     <section id="options">
