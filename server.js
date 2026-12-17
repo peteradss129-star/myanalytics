@@ -2084,7 +2084,8 @@ const dashboardHtml = page('index.html');
 const authHtml = page('auth.html');
 const settingsHtml = page('settings.html');
 const adminHtml = page('admin.html');
-const footerHtml = page('footer.html');
+// The footer names the business behind the service (LEGAL_NAME, e.g. "Vasera IT Services"), or the app.
+const footerHtml = page('footer.html').replaceAll('{{LEGAL_NAME}}', escapeHtml((process.env.LEGAL_NAME || '').trim() || APP_NAME));
 const money = (cur, n) => (cur === 'inr' ? '₹' : '$') + Number(n).toLocaleString(cur === 'inr' ? 'en-IN' : 'en-US');
 // The Pro card: a slider over the steps in PRO_STEPS, then "Contact us". Without JavaScript it shows
 // the first step (the terms page lists every step).
