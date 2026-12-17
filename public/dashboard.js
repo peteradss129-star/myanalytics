@@ -1477,6 +1477,11 @@
     $('locked-text').textContent = SHARE ? 'Ask the owner of this website to turn it back on.'
       : 'Your dashboard is locked and new visits are no longer recorded. Everything collected so far is kept, and comes back as soon as you choose a plan.';
     $('locked-cta').classList.toggle('hidden', !!SHARE);
+    if (!SHARE && window.Account) window.Account.me.then(me => {
+      if (me.plans_open !== false) return;
+      $('locked-text').textContent = 'Your dashboard is locked and new visits are no longer recorded. Everything collected so far is kept. Paid plans open soon: we\'ll e-mail you, and it all comes back as soon as you pick one.';
+      $('locked-cta').textContent = 'See plans';
+    }).catch(() => {});
   }
   // Pageviews used this plan month: amber from 80 %, red when tracking has stopped.
   let lastMe = null;
@@ -1493,8 +1498,8 @@
     const day = new Date(u.resets_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
     b.classList.toggle('full', full);
     $('plan-banner-text').textContent = me.plan === 'trial' ? (full
-      ? `Tracking paused: all ${u.limit.toLocaleString('en-US')} pageviews of your free trial are used. Choose a plan to start recording visits again.`
-      : `${Math.floor((u.pageviews / u.limit) * 100)}% of your free trial's ${u.limit.toLocaleString('en-US')} pageviews used. Tracking stops at 100% until you choose a plan.`) : full
+      ? `Tracking paused: all ${u.limit.toLocaleString('en-US')} pageviews of your free trial are used. ${me.plans_open === false ? 'Paid plans open soon.' : 'Choose a plan to start recording visits again.'}`
+      : `${Math.floor((u.pageviews / u.limit) * 100)}% of your free trial's ${u.limit.toLocaleString('en-US')} pageviews used. Tracking stops at 100%${me.plans_open === false ? '' : ' until you choose a plan'}.`) : full
       ? `Tracking paused: all ${u.limit.toLocaleString('en-US')} pageviews of your plan month are used. New visits aren't recorded until ${day}.`
       : `${Math.floor((u.pageviews / u.limit) * 100)}% of this plan month's ${u.limit.toLocaleString('en-US')} pageviews used. Tracking stops at 100% until ${day}.`;
     b.classList.remove('hidden');

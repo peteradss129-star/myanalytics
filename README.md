@@ -72,6 +72,7 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 | `SUPPORT_EMAIL` | Account menu me "Contact support" (mailto) |
 | `MAIL_FROM` | Password reset email kis address se jaaye, jaise `no-reply@aapkidomain.com` |
 | `RESEND_API_KEY` / `BREVO_API_KEY` | Email bhejne wali service ki API key (dono me se ek) |
+| `PAID_PLANS` | Khaali = paid plans "Coming soon" (trial chalta hai, koi plan chun nahi sakta; admin portal se aap plan de sakte hain). `open` = plans khul jaate hain. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` | Traffic alerts Telegram par bhejne ke liye (optional, upar dekhiye) |
 | `HEALTH_CHECKS=0` | Site health checks band (har 5 minute wale) |
 | `BASE_URL` | Email ke links me lagne wala address. Khali ho to `https://DOMAIN` use hota hai |

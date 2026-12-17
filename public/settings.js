@@ -30,7 +30,7 @@
     if (me.usage) {
       const u = me.usage, pct = Math.min(100, (u.pageviews / u.limit) * 100);
       $('usage-text').textContent = `${fmtInt(u.pageviews)} of ${fmtInt(u.limit)} pageviews since ${fmtDate(u.since)}`;
-      $('usage-reset').textContent = me.plan === 'trial' ? (u.pageviews >= u.limit ? 'Tracking paused until you choose a plan' : 'For your whole trial')
+      $('usage-reset').textContent = me.plan === 'trial' ? (u.pageviews >= u.limit ? (me.plans_open === false ? 'Tracking paused' : 'Tracking paused until you choose a plan') : 'For your whole trial')
         : u.pageviews >= u.limit ? `Tracking paused until ${fmtDate(u.resets_at)}` : `Back to 0 on ${fmtDate(u.resets_at)}`;
       $('usage-fill').style.width = pct + '%';
       $('usage-bar').setAttribute('aria-valuenow', String(Math.round(pct)));
@@ -48,7 +48,8 @@
     document.querySelectorAll('#plan-pick [data-per]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.per === pick.per)));
     document.querySelectorAll('#plan-pick [data-cur]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cur === pick.cur)));
     const fresh = ['trial', 'trial_ended', 'expired'].includes(me.plan);
-    $('pick-title').textContent = fresh ? 'Choose your Pro step' : 'Change or renew your plan';
+    const open = me.plans_open !== false;
+    $('pick-title').textContent = !open ? 'Pro: coming soon' : fresh ? 'Choose your Pro step' : 'Change or renew your plan';
     const box = $('plan-opts'); box.textContent = '';
     const used = me.usage ? me.usage.pageviews : 0;
     const support = me.links.support;
@@ -85,7 +86,9 @@
       tag.hidden = !current; card.classList.toggle('current', current);
       const period = pick.per === 'y' ? 'yearly' : 'monthly';
       a.textContent = current ? `Renew ${p.name}` : `Choose ${p.name}`;
-      if (support) {
+      if (!open) {   // paid plans not on sale yet: prices to look at, no button to buy
+        a.textContent = 'Coming soon'; a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true');
+      } else if (support) {
         const subject = `Plan request: ${p.name} (${period}, ${money(pick.cur, price)})`;
         const body = `Hi,\n\nI'd like the ${p.name} plan (${fmtInt(p.pageviews)} pageviews a month, ${period}, ${money(pick.cur, price)}) for my account ${me.email}.\nPlease send me the payment details.\n\nThanks!`;
         a.href = `mailto:${support}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
@@ -99,7 +102,9 @@
     if (support) { const m = el('a', null, 'Contact us'); m.href = `mailto:${support}?subject=${encodeURIComponent(`Pro plan for more than ${fmtInt(last.pageviews)} pageviews`)}`; more.append(m, '.'); }
     else more.append('Contact us.');
     box.appendChild(more);
-    $('pay-note').textContent = support
+    $('pay-note').textContent = !open
+      ? 'Paid plans open soon. Until then your free trial has every feature, and we\'ll e-mail you as soon as you can pick a plan.'
+      : support
       ? 'Online payment by UPI and card is coming soon. For now, choosing a plan e-mails us; we reply with payment details and switch your plan on the same day.'
       : 'Online payment by UPI and card is coming soon.';
   }

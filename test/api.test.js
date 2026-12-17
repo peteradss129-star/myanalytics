@@ -1222,3 +1222,13 @@ test('Google Analytics import: sign in, pick a property, see the history in the 
     assert.equal((await req('/api/stats?site=ga-site.com&from=2024-01-01&to=2024-01-02', { cookie: gina })).data.visitors, 0);
   } finally { google.close(); }
 });
+
+test('paid plans show as coming soon until PAID_PLANS=open', async () => {
+  resetRateLimits();
+  const page = (await req('/pricing')).data;
+  assert.match(page, /<span class="pro-soon">Coming soon<\/span>/);
+  assert.match(page, /Paid plans open soon/);
+  assert.match(page, /id="pro-cta" href="\/signup"/);   // the free trial still starts from here
+  const c = (await req('/api/signup', { method: 'POST', body: { email: 'soon@example.com', password: 'soon-password' } })).cookie;
+  assert.equal((await req('/api/me', { cookie: c })).data.plans_open, false);
+});

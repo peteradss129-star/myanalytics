@@ -22,6 +22,10 @@ const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 const SIGNUPS_OPEN = process.env.SIGNUPS !== 'closed';
 // Product name shown in the dashboard and login pages.
 const APP_NAME = (process.env.APP_NAME || 'Analytics').slice(0, 40);
+// Paid plans can be bought only with PAID_PLANS=open. Until then they show as "coming soon": the free
+// trial works as usual, and the owner can still give someone a plan from the admin portal.
+const PLANS_OPEN = String(process.env.PAID_PLANS || '').trim().toLowerCase() === 'open';
+const SOON_LINE = 'Paid plans open soon. We\'ll e-mail you as soon as they do, and your data is kept until then.';
 // Google Analytics import (optional): an OAuth client from Google Cloud. Without it the feature is hidden.
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
@@ -674,7 +678,7 @@ function accountInfo(user) {
     trial_days_left: pl.plan === 'owner' ? null : Math.max(0, Math.ceil((trialEnds - Date.now()) / DAY)),
     usage: pl.limit ? { pageviews: used, limit: pl.limit, since: pl.cycle.start, resets_at: pl.cycle.end } : null,
     sites: { used: userSites(user).length, limit: pl.sites ?? null },
-    plans: PLAN_LIST, is_admin: pl.plan === 'owner',
+    plans: PLAN_LIST, plans_open: PLANS_OPEN, is_admin: pl.plan === 'owner',
     links: LINKS,
   };
 }
@@ -870,7 +874,7 @@ async function handleAddSite(req, res, user) {
   if (siteExists.get(domain)) return json(res, 409, { error: 'This site is already registered.' });
   const pl = planOf(user);
   if (pl.sites != null && userSites(user).length >= pl.sites) {
-    return json(res, 403, { error: `Your ${pl.plan === 'trial' ? 'free trial' : `${pl.name} plan`} allows ${pl.sites === 1 ? '1 website' : `up to ${pl.sites} websites`}. ${pl.plan === 'trial' ? 'Choose Pro in Settings for unlimited websites.' : 'Contact us to add more.'}`, site_limit: pl.sites });
+    return json(res, 403, { error: `Your ${pl.plan === 'trial' ? 'free trial' : `${pl.name} plan`} allows ${pl.sites === 1 ? '1 website' : `up to ${pl.sites} websites`}. ${pl.plan === 'trial' ? (PLANS_OPEN ? 'Choose Pro in Settings for unlimited websites.' : 'Pro, with unlimited websites, opens soon.') : 'Contact us to add more.'}`, site_limit: pl.sites });
   }
   db.prepare('INSERT INTO sites(domain, user_id, created_at) VALUES (?, ?, ?)').run(domain, user.id, Date.now());
   json(res, 201, { domain });
@@ -1014,9 +1018,10 @@ async function usageEmail(user, pl, pct, now) {
   const used = cycleUsage(user.id, pl.cycle, now);
   const lines = pl.plan === 'trial' ? (pct >= 100
     ? [`⛔ Tracking paused: you've used all ${fmtInt(pl.limit)} pageviews of your free trial`,
-      'New visits are not being recorded. Choose a plan to start tracking again right away: your data so far is kept.']
+      PLANS_OPEN ? 'New visits are not being recorded. Choose a plan to start tracking again right away: your data so far is kept.'
+        : `New visits are not being recorded. ${SOON_LINE}`]
     : [`⚠️ You've used 80% of your free trial's pageviews`,
-      `${fmtInt(used)} of ${fmtInt(pl.limit)} pageviews. When the limit is reached, new visits stop being recorded until you choose a plan.`])
+      `${fmtInt(used)} of ${fmtInt(pl.limit)} pageviews. When the limit is reached, new visits stop being recorded${PLANS_OPEN ? ' until you choose a plan' : ''}.`])
     : pct >= 100
     ? [`⛔ Tracking paused: you've used all ${fmtInt(pl.limit)} pageviews for this month`,
       `Your ${pl.name} plan includes ${fmtInt(pl.limit)} pageviews a month across all your sites. New visits are not being recorded until ${fmtDay(pl.cycle.end)}, when your next month starts.`,
@@ -1036,10 +1041,10 @@ async function checkPlanReminders(now = Date.now()) {
     let note, lines;
     if (pl.plan === 'trial' && pl.until - now <= 3 * DAY) {
       note = 'trial-3d';
-      lines = [`Your free trial ends on ${fmtDay(pl.until)}`, `Choose a plan to keep your dashboard and keep tracking visitors. Pro starts at ${money('inr', PLAN_LIST[0].inr[0])} / ${money('usd', PLAN_LIST[0].usd[0])} a month, with every feature and unlimited websites.`];
+      lines = [`Your free trial ends on ${fmtDay(pl.until)}`, !PLANS_OPEN ? `After that your dashboard is locked and new visits are no longer recorded. ${SOON_LINE}` : `Choose a plan to keep your dashboard and keep tracking visitors. Pro starts at ${money('inr', PLAN_LIST[0].inr[0])} / ${money('usd', PLAN_LIST[0].usd[0])} a month, with every feature and unlimited websites.`];
     } else if (pl.plan === 'trial_ended') {
       note = 'trial-end';
-      lines = ['Your free trial has ended', 'Your dashboard is locked and new visits are no longer recorded. Choose a plan to pick up where you left off: your data so far is kept.'];
+      lines = ['Your free trial has ended', `Your dashboard is locked and new visits are no longer recorded. ${PLANS_OPEN ? 'Choose a plan to pick up where you left off: your data so far is kept.' : SOON_LINE}`];
     } else if (pl.active && pl.plan !== 'trial' && pl.until - now <= 3 * DAY) {
       note = `renew-${pl.until}`;
       lines = [`Your ${pl.name} plan runs out on ${fmtDay(pl.until)}`, 'Renew it to keep your dashboard and keep tracking visitors.'];
@@ -1049,7 +1054,7 @@ async function checkPlanReminders(now = Date.now()) {
     }
     if (!note || !addPlanNote(user.id, note)) continue;
     sent.push(`${user.email}:${note}`);
-    await notifyUser(user, lines[0], lines, link, 'Choose a plan').catch(e => console.error('[plan] reminder:', e.message));
+    await notifyUser(user, lines[0], lines, link, PLANS_OPEN ? 'Choose a plan' : 'See plans').catch(e => console.error('[plan] reminder:', e.message));
   }
   return sent;
 }
@@ -2040,7 +2045,7 @@ const proCard = (() => {
       <div class="pro-head">
         <span class="pro-mark" aria-hidden="true"><i></i><i></i><i></i></span>
         <div>
-          <h3>Pro</h3>
+          <h3>Pro${PLANS_OPEN ? '' : ' <span class="pro-soon">Coming soon</span>'}</h3>
           <p>One plan with every feature and as many websites as you like. Just pick your traffic.</p>
         </div>
       </div>
@@ -2071,7 +2076,7 @@ const proCard = (() => {
         <li>Alerts by e-mail &amp; Telegram</li>
       </ul>
       <a class="btn btn-primary btn-lg pro-cta" id="pro-cta" href="/signup" data-signup="/signup">Start your {{TRIAL_DAYS}}-day free trial <span aria-hidden="true">→</span></a>
-      <p class="pro-fine" id="pro-fine">No card needed. Above ${big} pageviews a month? <a href="${contactHref('Pro plan for more than ' + big + ' pageviews')}">Contact us</a>.</p>
+      <p class="pro-fine" id="pro-fine">${PLANS_OPEN ? '' : `Paid plans open soon. Start free today: your trial has every feature, and we'll e-mail you when you can pick a plan. `}No card needed. Above ${big} pageviews a month? <a href="${contactHref('Pro plan for more than ' + big + ' pageviews')}">Contact us</a>.</p>
     </div>`;
 })();
 const YEAR = String(new Date().getFullYear());

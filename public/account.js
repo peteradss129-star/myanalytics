@@ -27,7 +27,7 @@
       : me.plan === 'trial_ended' ? 'Trial ended' : me.plan === 'expired' ? 'Plan ended' : full ? 'Pageview limit reached' : null;
     if (text) {
       $('trial-text').textContent = text;
-      trial.querySelector('b').textContent = full && me.active ? 'Upgrade' : 'Choose a plan';
+      trial.querySelector('b').textContent = me.plans_open === false ? 'Plans coming soon' : full && me.active ? 'Upgrade' : 'Choose a plan';
       trial.classList.toggle('ended', !me.active || full);
       trial.classList.remove('hidden');
     } else trial.classList.add('hidden');
