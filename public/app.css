@@ -860,3 +860,12 @@ body.drawer-open { overflow: hidden; }
 .brand .brand-sub { font-weight: 500; color: var(--muted); letter-spacing: -.01em; }
 /* Phones: the top bar also holds the trial pill and the account button, so it shows the logo alone. */
 @media (max-width: 560px) { .topbar .brand-sep, .topbar .brand-sub { display: none; } }
+
+/* Tracking code settings: what the site's own file measures. */
+.script-opts { border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px 6px; margin: 14px 0; display: grid; gap: 10px; }
+.script-opts legend { padding: 0 6px; font-weight: 650; }
+.script-opts label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.script-opts label > span { display: grid; gap: 1px; }
+.script-opts label .muted { font-size: 13px; }
+.script-opts input { margin-top: 3px; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.script-opts p { margin: 0; min-height: 1.2em; }

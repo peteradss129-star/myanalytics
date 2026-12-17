@@ -235,6 +235,11 @@ moveOldPlans();
   // When the "one step left" email went out for a site whose code never connected.
   if (!cols.has('setup_reminded')) db.exec('ALTER TABLE sites ADD COLUMN setup_reminded INTEGER');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sites_share ON sites(share_token)');
+  // Each site's own tracking file, /js/<script_id>.js, with the site and its settings built in, so
+  // settings change from the dashboard without touching the site's code. Not a secret: it sits in the page.
+  if (!cols.has('script_id')) db.exec('ALTER TABLE sites ADD COLUMN script_id TEXT');
+  if (!cols.has('script_opts')) db.exec('ALTER TABLE sites ADD COLUMN script_opts TEXT');   // JSON; NULL = everything on
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sites_script ON sites(script_id)');
 }
 {
   // 'server' = sent by the site's server snippet (crawlers that don't run JavaScript); NULL = tracker script.
@@ -716,6 +721,38 @@ function handleLogout(req, res) {
 function userSites(user) {
   return db.prepare('SELECT domain FROM sites WHERE user_id = ? ORDER BY domain').all(user.id).map(r => r.domain);
 }
+// What the site's own tracking file measures. Each is on unless the owner turns it off.
+const SCRIPT_OPTS = ['links', 'clicks', 'speed'];
+const SCRIPT_ID_RE = /^[A-Za-z0-9_-]{16}$/;
+function scriptOpts(raw) {
+  let o = {};
+  try { o = JSON.parse(raw || '{}') || {}; } catch { o = {}; }
+  return Object.fromEntries(SCRIPT_OPTS.map(k => [k, o[k] !== false]));
+}
+// The site's script id, made the first time it is asked for (sites added before this feature have none).
+function scriptIdOf(domain) {
+  const row = db.prepare('SELECT script_id FROM sites WHERE domain = ?').get(domain);
+  if (!row) return null;
+  if (row.script_id) return row.script_id;
+  const id = crypto.randomBytes(12).toString('base64url');
+  db.prepare('UPDATE sites SET script_id = ? WHERE domain = ? AND script_id IS NULL').run(id, domain);
+  return db.prepare('SELECT script_id FROM sites WHERE domain = ?').get(domain).script_id;
+}
+function scriptInfo(domain) {
+  const id = scriptIdOf(domain);
+  const row = db.prepare('SELECT script_opts FROM sites WHERE domain = ?').get(domain);
+  return { id, src: `${BASE_URL}/js/${id}.js`, options: scriptOpts(row && row.script_opts) };
+}
+// The tracker with the site and its settings filled in. Only "off" settings are written.
+function siteTracker(id) {
+  const row = db.prepare('SELECT domain, script_opts FROM sites WHERE script_id = ?').get(id);
+  if (!row) return null;
+  const cfg = { d: row.domain };
+  for (const [k, on] of Object.entries(scriptOpts(row.script_opts))) if (!on) cfg[k] = false;
+  return Buffer.from(trackerJs.toString().replace('var C = {};', `var C = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};`));
+}
+
+const domainOfScript = id => (db.prepare('SELECT domain FROM sites WHERE script_id = ?').get(id) || {}).domain || null;
 function ownsSite(user, domain) {
   return !!db.prepare('SELECT 1 FROM sites WHERE domain = ? AND user_id = ?').get(domain, user.id);
 }
@@ -1751,7 +1788,7 @@ async function installCheck(domain, { quick = false, checkOpts = {} } = {}) {
   if (quick) return { ...v, connected: v.visits > 0 };
   let c = installChecks.get(domain);
   if (!c || Date.now() - c.at > 5000) {
-    c = { at: Date.now(), promise: monitor.checkInstall(domain, checkOpts) };
+    c = { at: Date.now(), promise: monitor.checkInstall(domain, { ...checkOpts, domainOfScript }) };
     installChecks.set(domain, c);
   }
   const r = await c.promise;
@@ -1989,6 +2026,14 @@ const server = http.createServer(async (req, res) => {
       Object.entries(CORS).forEach(([k, v]) => res.setHeader(k, v));
       return await handleEvent(req, res);
     }
+    const own = /^\/js\/([A-Za-z0-9_-]{16})\.js$/.exec(p);
+    if (own) {
+      const js = siteTracker(own[1]);
+      if (!js) return send(res, 404, '// Unknown site. Copy the tracking code from your dashboard again.', 'application/javascript; charset=utf-8', { 'Access-Control-Allow-Origin': '*' });
+      // Short cache, so a setting changed in the dashboard reaches visitors within minutes.
+      return send(res, 200, js, 'application/javascript; charset=utf-8',
+        { 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
+    }
     if (p === '/js/s.js' || p === '/script.js') {
       return send(res, 200, trackerJs, 'application/javascript; charset=utf-8',
         { 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' });
@@ -2124,6 +2169,22 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'GET') return json(res, 200, userSites(user));
         if (req.method === 'POST') return await handleAddSite(req, res, user);
         if (req.method === 'DELETE') return handleDeleteSite(res, user, String(url.searchParams.get('domain') || '').toLowerCase());
+      }
+      if (p === '/api/script') {
+        if (req.method === 'GET') {
+          const domain = String(url.searchParams.get('site') || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          return json(res, 200, scriptInfo(domain));
+        }
+        if (req.method === 'PUT') {
+          const body = await readJson(req);
+          if (!body || typeof body.options !== 'object' || !body.options) return json(res, 400, { error: 'Bad request' });
+          const domain = String(body.site || '').toLowerCase();
+          if (!ownsSite(user, domain)) return json(res, 404, { error: 'Site not found' });
+          const opts = Object.fromEntries(SCRIPT_OPTS.map(k => [k, body.options[k] !== false]));
+          db.prepare('UPDATE sites SET script_opts = ? WHERE domain = ?').run(JSON.stringify(opts), domain);
+          return json(res, 200, scriptInfo(domain));
+        }
       }
       if (p === '/api/funnels') {
         if (req.method === 'GET') {

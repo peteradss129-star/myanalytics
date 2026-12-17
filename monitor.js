@@ -250,7 +250,7 @@ const CACHE_RE = /wp-super-cache|W3 Total Cache|litespeed|wp-rocket|WP Fastest C
 const attr = (tag, name) => { const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i')); return m ? m[1] : null; };
 
 // { reach: { ok, title?, detail? }, platform, code: 'found'|'mismatch'|'escaped'|'missing'|'unknown', found_domain?, hints: [] }
-async function checkInstall(domain, { allowPrivate = false, url = `https://${domain}/` } = {}) {
+async function checkInstall(domain, { allowPrivate = false, url = `https://${domain}/`, domainOfScript = () => null } = {}) {
   let res;
   try { res = await fetchFollow(url, allowPrivate); } catch (e) {
     return { reach: { ok: false, ...explainError(e, new URL(url).hostname) }, platform: null, code: 'unknown', hints: [] };
@@ -259,19 +259,24 @@ async function checkInstall(domain, { allowPrivate = false, url = `https://${dom
   if (bad) return { reach: { ok: false, ...bad }, platform: null, code: 'unknown', hints: [] };
   const html = res.body || '';
   const platform = (PLATFORMS.find(([, re]) => re.test(html)) || [null])[0];
-  // Our tag: src ends in /js/s.js, or the older /script.js with a data-domain attribute.
+  // Our tag: the site's own /js/<id>.js, or /js/s.js (or the older /script.js) with a data-domain attribute.
+  const OWN = /\/js\/([A-Za-z0-9_-]{16})\.js(\?|$)/;
   const tags = [...html.matchAll(/<script\b[^>]*>/gi)].map(m => m[0]).filter(t => {
     const src = attr(t, 'src') || '';
-    return /\/js\/s\.js(\?|$)/.test(src) || (/\/script\.js(\?|$)/.test(src) && attr(t, 'data-domain') != null);
+    return OWN.test(src) || /\/js\/s\.js(\?|$)/.test(src) || (/\/script\.js(\?|$)/.test(src) && attr(t, 'data-domain') != null);
   });
   const out = { reach: { ok: true }, platform, code: 'missing', hints: [] };
   if (tags.length) {
-    const doms = tags.map(t => (attr(t, 'data-domain') || '').toLowerCase().trim());
+    // The site each tag counts for: the one its own file belongs to, else its data-domain.
+    const doms = tags.map(t => {
+      const own = OWN.exec(attr(t, 'src') || '');
+      return own ? (domainOfScript(own[1]) || '') : (attr(t, 'data-domain') || '').toLowerCase().trim();
+    });
     if (doms.some(d => d.split(',').map(x => x.trim().replace(/^www\./, '')).includes(domain))) out.code = 'found';
     else { out.code = 'mismatch'; out.found_domain = doms.find(Boolean) || ''; }
     return out;
   }
-  if (/&lt;script[^<]{0,300}(\/js\/s\.js|data-domain)/i.test(html)) { out.code = 'escaped'; return out; }
+  if (/&lt;script[^<]{0,300}(\/js\/s\.js|\/js\/[A-Za-z0-9_-]{16}\.js|data-domain)/i.test(html)) { out.code = 'escaped'; return out; }
   const cacheHeader = /hit/i.test(String(res.headers['cf-cache-status'] || res.headers['x-cache'] || res.headers['x-litespeed-cache'] || ''));
   if (CACHE_RE.test(html) || cacheHeader) out.hints.push('cache');
   if (/googletagmanager\.com\/gtm\.js/i.test(html)) out.hints.push('gtm');

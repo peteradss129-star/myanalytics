@@ -267,8 +267,16 @@
         <pre id="snippet"></pre>
         <button type="button" class="ghost" id="copy">Copy</button>
       </div>
+      <p class="muted small">This file is made for this site only: it knows the site and the settings below. Code you added earlier with <code>data-domain</code> keeps working.</p>
+      <fieldset class="script-opts" id="script-opts">
+        <legend>What the code measures</legend>
+        <label><input type="checkbox" data-opt="links" checked disabled> <span><b>Outbound links and downloads</b><span class="muted">Clicks to other sites and files like PDF or ZIP, shown in Goals.</span></span></label>
+        <label><input type="checkbox" data-opt="clicks" checked disabled> <span><b>Rage and dead clicks</b><span class="muted">Where people get stuck. Never what they type.</span></span></label>
+        <label><input type="checkbox" data-opt="speed" checked disabled> <span><b>Real-user speed</b><span class="muted">Core Web Vitals from each visit.</span></span></label>
+        <p class="muted small" id="script-opts-msg" aria-live="polite"></p>
+      </fieldset>
       <p class="muted">Track a goal from your own code: <code>analytics('Signup')</code></p>
-      <p class="muted">Clicks on links to other sites and file downloads (PDF, ZIP…) show up in Goals on their own. To track broken links, put the same tag on your "page not found" page with <code>data-404</code> added.</p>
+      <p class="muted">To track broken links, put the same tag on your "page not found" page with <code>data-404</code> added.</p>
       <div class="server-snip" id="ai-server">
         <h3>Count AI crawlers too <span class="muted">(recommended)</span></h3>
         <p class="muted">ChatGPT, Claude, Perplexity and most crawlers don't run JavaScript, so the tag above can't see them. Add this to your site's server as well. It only reports bots, never people, and doesn't slow your pages down.</p>

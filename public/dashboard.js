@@ -1288,12 +1288,45 @@
     }));
   });
 
+  // ---------- The site's own tracking code ----------
+  // Each site has its own file, /js/<id>.js, with the site and its settings built in.
+  const scripts = new Map();   // site -> promise of { id, src, options }
+  function scriptFor(site) {
+    if (!scripts.has(site)) scripts.set(site, api('/api/script?site=' + encodeURIComponent(site)).catch(e => { scripts.delete(site); throw e; }));
+    return scripts.get(site);
+  }
+  const tagFor = info => `<script defer src="${info.src}"></script>`;
+  function renderScript() {
+    const site = state.site;
+    $('snippet').textContent = 'Loading…';
+    scriptFor(site).then(info => {
+      if (state.site !== site) return;
+      $('snippet').textContent = tagFor(info);
+      document.querySelectorAll('#script-opts input[data-opt]').forEach(i => { i.checked = info.options[i.dataset.opt]; i.disabled = false; });
+      $('script-opts-msg').textContent = '';
+    }).catch(err => { if (state.site === site) $('snippet').textContent = err.message; });
+  }
+  if (!SHARE && $('script-opts')) {
+    $('script-opts').addEventListener('change', e => {
+      const box = e.target.closest('input[data-opt]');
+      if (!box) return;
+      const site = state.site, options = {};
+      document.querySelectorAll('#script-opts input[data-opt]').forEach(i => { options[i.dataset.opt] = i.checked; i.disabled = true; });
+      const msg = $('script-opts-msg'); msg.className = 'muted small'; msg.textContent = 'Saving…';
+      api('/api/script', { method: 'PUT', body: JSON.stringify({ site, options }) }).then(info => {
+        scripts.set(site, Promise.resolve(info));
+        msg.textContent = 'Saved. Your site picks it up within 10 minutes, with no change to its code.';
+      }).catch(err => { box.checked = !box.checked; msg.className = 'error small'; msg.textContent = err.message; })
+        .finally(() => document.querySelectorAll('#script-opts input[data-opt]').forEach(i => { i.disabled = false; }));
+    });
+  }
+
   // ---------- Loading ----------
   let seq = 0;
   function load() {
     if (!state.site) return;
     const my = ++seq;
-    $('snippet').textContent = `<script defer data-domain="${state.site}" src="${location.origin}/js/s.js"></script>`;
+    if (!SHARE) renderScript();
     renderServerSnippet();
     $('stats').classList.add('loading');
     const p = new URLSearchParams({ site: state.site, from: state.from, to: state.to,
@@ -1383,7 +1416,6 @@
       'React, Next.js or Vue: put it in index.html or the <head> of your root layout.']],
   ];
   const wiz = { site: '', step: 1, platform: 'wordpress', poll: null, required: false, done: false };
-  const snippetFor = site => `<script defer data-domain="${site}" src="${location.origin}/js/s.js"></script>`;
 
   function wizStep(n) {
     wiz.step = n;
@@ -1433,13 +1465,18 @@
     for (const line of PLATFORMS.find(p => p[0] === wiz.platform)[2]) ol.appendChild(el('li', null, line));
   }
   function renderWizCode() {
-    const code = snippetFor(wiz.site);
     document.querySelectorAll('.wiz-name').forEach(n => { n.textContent = wiz.site; });
-    $('wiz-snippet').textContent = code;
+    $('wiz-snippet').textContent = 'Loading…';
     renderPlatforms();
-    const msg = `Hi! Please add this analytics code to the <head> of every page of ${wiz.site}:\n\n${code}\n\nIt's one line and doesn't slow the site down. Thanks!`;
-    $('wiz-wa').href = 'https://wa.me/?text=' + encodeURIComponent(msg);
-    $('wiz-mail').href = `mailto:?subject=${encodeURIComponent('Analytics code for ' + wiz.site)}&body=${encodeURIComponent(msg)}`;
+    const forSite = wiz.site;
+    scriptFor(forSite).then(info => {
+      if (forSite !== wiz.site) return;
+      const code = tagFor(info);
+      $('wiz-snippet').textContent = code;
+      const msg = `Hi! Please add this analytics code to the <head> of every page of ${forSite}:\n\n${code}\n\nIt's one line and doesn't slow the site down. Thanks!`;
+      $('wiz-wa').href = 'https://wa.me/?text=' + encodeURIComponent(msg);
+      $('wiz-mail').href = `mailto:?subject=${encodeURIComponent('Analytics code for ' + forSite)}&body=${encodeURIComponent(msg)}`;
+    }).catch(err => { if (forSite === wiz.site) $('wiz-snippet').textContent = err.message; });
     // Check the site opens and guess what it's built with, to open the right instructions.
     const reach = $('wiz-reach'); reach.className = 'wiz-reach'; reach.textContent = `Checking ${wiz.site}…`;
     const site = wiz.site;
@@ -1516,7 +1553,7 @@
       else if (r.code === 'found') resultBox('wait', `Code found on ${site}. Waiting for the first visit`,
         ['Open your site in a new tab: your own visit counts and turns this green in a few seconds.', waiting], [openSiteBtn()]);
       else if (r.code === 'mismatch') resultBox('bad', 'The code is there, but for another website',
-        [r.found_domain ? `It says data-domain="${r.found_domain}", but it should be "${site}".` : `The data-domain part is missing. It should be data-domain="${site}".`,
+        [r.found_domain ? `The code on your site is for ${r.found_domain}, not ${site}.` : `The code on your site isn't the one for ${site}.`,
           'Copy the code again from step 2 and replace the old one.'], [steps]);
       else if (r.code === 'escaped') resultBox('bad', 'The code shows up as text on your page',
         ['It was pasted into a normal text block, so visitors see it instead of the browser running it.',

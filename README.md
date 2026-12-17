@@ -39,9 +39,13 @@ Tests: `npm test`
 
 ## Website par lagana
 
+Har site ki apni script file hoti hai. Code dashboard ke **Tracking code** card se copy kariye:
+
 ```html
-<script defer data-domain="example.com" src="https://analytics.aapki-site.com/js/s.js"></script>
+<script defer src="https://analytics.aapki-site.com/js/<site-id>.js"></script>
 ```
+
+Is file me site ka naam aur uski settings pehle se hoti hain (outbound links/downloads, rage/dead clicks, speed: har ek ka on/off dashboard me). Setting badalne par site ka code nahi badalna padta; file 10 minute ke cache ke baad nayi settings le leti hai. Purana shared code (`data-domain` ke saath `/js/s.js`) bhi chalta rehta hai.
 
 Custom event (goal) bhejne ke liye: `analytics('Signup')`
 
@@ -98,7 +102,7 @@ Ek event par zyada se zyada 30 properties. Naam mein letters, numbers aur `_ . :
 - 30 minute tak koi activity na ho to session khatam maana jata hai. Isi se bounce rate aur visit duration nikalte hain.
 - Country, region aur city: free **DB-IP City Lite** database se ([CC BY 4.0](https://db-ip.com)). Server ise apne aap download karta hai (~60 MB download, disk par ~125 MB, RAM ~200 MB) aur har mahine update karta hai. Kam RAM wale server par `GEOIP_EDITION=country` se sirf country wala chhota database use hota hai. Band karne ke liye `GEOIP=0`.
 - World map: [Natural Earth](https://www.naturalearthdata.com) (public domain) ke 1:110m countries, Equal Earth projection mein. Dobara banane ke liye `tools/build-world.js` dekhiye.
-- Script `/js/s.js` par aur events `/e` par jaate hain. Ye naam ad blockers ki lists mein nahi hote. Purane `/script.js` aur `/api/event` bhi chalte rehte hain.
+- Script `/js/<site-id>.js` (ya shared `/js/s.js`) par aur events `/e` par jaate hain. Ye naam ad blockers ki lists mein nahi hote. Purane `/script.js` aur `/api/event` bhi chalte rehte hain.
 - Script apne aap **outbound link clicks** (`Outbound Link: Click`) aur **file downloads** (`File Download`, jaise PDF, ZIP) goals me bhejta hai, link ke saath. Band karna ho to script tag me `data-auto="off"`. **404 pages** ke liye "page not found" page par wahi script tag `data-404` ke saath lagaiye.
 - **TV mode**: LIVE card par button, ya URL me `?tv=1`. Full screen live view, office TV ke liye.
 - **Share link**: `/share/<secret>` par bina login read-only dashboard. "New link" purana link band kar deta hai, "Turn off" sab band.
@@ -151,8 +155,10 @@ Caddy apne aap HTTPS certificate le leta hai. Ab `https://analytics.yourdomain.c
 
 **4. Website par script lagaiye:**
 
+Dashboard me site add kariye aur **Tracking code** card wala code copy kariye. Wo is tarah ka hota hai:
+
 ```html
-<script defer data-domain="yourdomain.com" src="https://analytics.yourdomain.com/js/s.js"></script>
+<script defer src="https://analytics.yourdomain.com/js/<site-id>.js"></script>
 ```
 
 **Update karna:** `git pull && docker compose up -d --build`

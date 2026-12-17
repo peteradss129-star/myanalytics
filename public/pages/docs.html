@@ -38,12 +38,12 @@
         <li><a href="/signup">Create an account</a> and add your website's domain, for example <code>yoursite.com</code>.</li>
         <li>Copy your tracking code. It looks like this:</li>
       </ol>
-      <pre class="code"><code>&lt;script defer data-domain="yoursite.com" src="{{BASE_URL}}/js/s.js"&gt;&lt;/script&gt;</code></pre>
+      <pre class="code"><code>&lt;script defer src="{{BASE_URL}}/js/a1B2c3D4e5F6g7H8.js"&gt;&lt;/script&gt;</code></pre>
       <ol class="doc-steps" start="3">
         <li>Paste it into the <code>&lt;head&gt;</code> of every page. The guides below show where for each platform.</li>
         <li>Open your website once, then press <b>Test installation</b> in the dashboard.</li>
       </ol>
-      <p class="doc-note">Use the code from your dashboard: it already has your domain in it.</p>
+      <p class="doc-note">Use the code from your dashboard. The file name is your site's own, so the file already knows your domain and your settings. When you change a setting in the dashboard, your site picks it up within 10 minutes, with no change to its code.</p>
     </section>
 
     <section id="wordpress">
@@ -129,6 +129,8 @@
       <pre class="code"><code>analytics('Purchase', { plan: 'Pro', price: 1499 })</code></pre>
       <p>For example, on a button:</p>
       <pre class="code"><code>&lt;button onclick="window.analytics &amp;&amp; analytics('Download brochure')"&gt;Download&lt;/button&gt;</code></pre>
+      <p>Calling <code>analytics()</code> before the code has loaded? Add this line once, just after the code, and those early events wait and go out as soon as it loads:</p>
+      <pre class="code"><code>&lt;script&gt;window.analytics = window.analytics || function () { (analytics.q = analytics.q || []).push(arguments) }&lt;/script&gt;</code></pre>
       <p>Events show up under <b>Goals</b> with visitors and conversion rate, and you can use them as steps in a <b>funnel</b>.</p>
     </section>
 
@@ -146,7 +148,7 @@
     <section id="404">
       <h2>404 pages</h2>
       <p>Put the same code on your “page not found” page and add <code>data-404</code>:</p>
-      <pre class="code"><code>&lt;script defer data-404 data-domain="yoursite.com" src="{{BASE_URL}}/js/s.js"&gt;&lt;/script&gt;</code></pre>
+      <pre class="code"><code>&lt;script defer data-404 src="{{BASE_URL}}/js/a1B2c3D4e5F6g7H8.js"&gt;&lt;/script&gt;</code></pre>
       <p>You'll see which broken links people hit, so you can fix or redirect them.</p>
     </section>
 
@@ -164,11 +166,12 @@
 
     <section id="options">
       <h2>Script options</h2>
-      <p>Add these to the script tag:</p>
+      <p>Outbound links and downloads, rage and dead clicks, and real-user speed each have an on/off switch in the dashboard, under <b>Tracking code</b>. Nothing to change on your site.</p>
+      <p>You can also add these to the script tag:</p>
       <div class="doc-table"><table>
         <thead><tr><th>Option</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td><code>data-domain="…"</code></td><td>The website the visits belong to. Required.</td></tr>
+          <tr><td><code>data-domain="…"</code></td><td>The website the visits belong to. Only for the older shared code (<code>/js/s.js</code>); your site's own file already knows it.</td></tr>
           <tr><td><code>data-auto="off"</code></td><td>Turns off outbound link, file download and rage/dead click tracking.</td></tr>
           <tr><td><code>data-speed="off"</code></td><td>Turns off real-user speed measurement.</td></tr>
           <tr><td><code>data-404</code></td><td>Marks the page as a “page not found” page.</td></tr>

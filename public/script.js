@@ -1,8 +1,13 @@
 (function () {
   'use strict';
   var s = document.currentScript;
+  // A site's own file (/js/<id>.js) arrives with C filled in: d = the site, and false for each
+  // measurement turned off in the dashboard. In the shared /js/s.js it stays empty.
+  var C = {};
   var endpoint = (s && s.getAttribute('data-api')) || new URL('/e', s.src).href;
-  var domain = (s && s.getAttribute('data-domain')) || location.hostname;
+  var domain = C.d || (s && s.getAttribute('data-domain')) || location.hostname;
+  // A measurement runs unless the dashboard or the tag's data-* attribute turns it off.
+  function on(key, attr) { return C[key] !== false && !(s && s.getAttribute(attr) === 'off'); }
   var last;
 
   // extra: fields for the built-in measurements ($vitals: v, $rage / $dead: c).
@@ -34,14 +39,15 @@
     addEventListener('popstate', pageview);
   }
 
-  // Custom events: analytics('Signup')
+  // Custom events: analytics('Signup'). Calls made before this file loaded wait in analytics.q.
+  var queued = (window.analytics && window.analytics.q) || [];
   window.analytics = function (name, props) { send(name, props); };
 
   // Automatic events, no code needed. Turn them off with data-auto="off" on the script tag.
   // Outbound link clicks and file downloads: one listener for the whole page, so links
   // added later count too. sendBeacon survives the page being left.
   var FILES = /\.(pdf|zip|rar|7z|gz|tar|docx?|xlsx?|pptx?|csv|txt|rtf|odt|ods|epub|mp3|wav|mp4|mov|avi|mkv|dmg|exe|msi|apk|ipa|iso)$/i;
-  if (!s || s.getAttribute('data-auto') !== 'off') {
+  if (on('links', 'data-auto')) {
     var onLink = function (e) {
       if (e.type === 'auxclick' && e.button !== 1) return;          // middle click opens a new tab
       var a = e.target && e.target.closest && e.target.closest('a[href]');
@@ -64,6 +70,7 @@
   } else {
     pageview();
   }
+  for (var qi = 0; qi < queued.length; qi++) send(queued[qi][0], queued[qi][1]);
 
   // ---------- Rage clicks and dead clicks ----------
   // Rage: 3 clicks in under a second on the same spot. Dead: a click on something that looks
@@ -86,7 +93,7 @@
     }
     return { s: sel.slice(0, 200), t: text };
   }
-  if (!s || s.getAttribute('data-auto') !== 'off') {
+  if (on('clicks', 'data-auto')) {
     var recent = [];
     document.addEventListener('click', function (e) {
       var t = e.target;
@@ -114,7 +121,7 @@
   // ---------- Real-user speed (Core Web Vitals) ----------
   // Measured in the visitor's own browser for the page they opened, sent once when they leave it.
   // Turn off with data-speed="off".
-  if ((!s || s.getAttribute('data-speed') !== 'off') && window.PerformanceObserver) {
+  if (on('speed', 'data-speed') && window.PerformanceObserver) {
     var v = {}, firstUrl = location.href, vSent = false;
     var watch = function (type, cb, opts) {
       try {

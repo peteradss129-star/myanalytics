@@ -68,7 +68,7 @@ test('logged-out visitors get the landing page, not the dashboard', async () => 
   assert.equal(r.status, 200);
   assert.match(r.data, /Know your visitors/);
   assert.doesNotMatch(r.data, /\{\{[A-Z_]+\}\}/);          // every placeholder filled in
-  assert.match(r.data, /https:\/\/stats\.example\.com\/js\/s\.js/);
+  assert.match(r.data, /https:\/\/stats\.example\.com\/js\/[A-Za-z0-9]+\.js/);
   assert.doesNotMatch(r.data, /id="kpis"/);
   assert.equal((await req('/api/sites')).status, 401);
   const img = await fetch(base + '/img/overview-light.webp');
@@ -1043,4 +1043,64 @@ test('admin portal: only the owner, customers, payments, notes and CSV', async (
   assert.equal(csv.status, 200); assert.match(csv.data, /^﻿?email,name,plan/);
   assert.match(csv.data, /ivy@example\.com,"'=HYPERLINK\(""x""\)",Pro 10k/);
   assert.equal((await req('/api/admin/export.csv', { cookie: ivy })).status, 404);
+});
+
+test("each site has its own tracking file with its settings built in", async () => {
+  const vm = require('node:vm');
+  const monitor = require('../monitor');
+  resetRateLimits();
+  const erin = (await req('/api/signup', { method: 'POST', body: { email: 'own-file@example.com', password: 'own-file-password' } })).cookie;
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: erin, body: { domain: 'own-file.com' } })).status, 201);
+  const info = (await req('/api/script?site=own-file.com', { cookie: erin })).data;
+  assert.match(info.id, /^[A-Za-z0-9_-]{16}$/);
+  assert.equal(info.src, `https://stats.example.com/js/${info.id}.js`);
+  assert.deepEqual(info.options, { links: true, clicks: true, speed: true });
+  // Same id every time; nobody else can read or change it.
+  assert.equal((await req('/api/script?site=own-file.com', { cookie: erin })).data.id, info.id);
+  assert.equal((await req('/api/script?site=own-file.com', { cookie: await carolCookie() })).status, 404);
+  assert.equal((await req('/api/script', { method: 'PUT', cookie: await carolCookie(), body: { site: 'own-file.com', options: {} } })).status, 404);
+
+  // Run the served file in a fake page and see what it sets up and sends.
+  const run = async () => {
+    const r = await fetch(`${base}/js/${info.id}.js`);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type'), /javascript/);
+    assert.equal(r.headers.get('cache-control'), 'public, max-age=600');
+    const sent = [], listeners = [];
+    const doc = { currentScript: { src: `${base}/js/${info.id}.js`, getAttribute: () => null, hasAttribute: () => false },
+      visibilityState: 'visible', referrer: '', addEventListener: t => listeners.push(t) };
+    const win = { analytics: Object.assign(() => {}, { q: [['Early', { a: 1 }]] }), PerformanceObserver: function () { return { observe() {} }; } };
+    const ctx = { window: win, document: doc, location: { href: 'https://own-file.com/', hostname: 'own-file.com', pathname: '/' },
+      navigator: { sendBeacon: (u, b) => sent.push(b) }, localStorage: { getItem: () => null }, history: {},
+      addEventListener: t => listeners.push(t), URL, Blob: class { constructor(parts) { this.text = parts.join(''); } },
+      PerformanceObserver: function () { return { observe() {} }; }, performance: { getEntriesByType: () => [] }, JSON, Date, Math };
+    vm.runInNewContext(await r.text(), ctx);
+    return { msgs: sent.map(b => JSON.parse(b.text)), listeners };
+  };
+  let { msgs, listeners } = await run();
+  assert.deepEqual(msgs.map(m => [m.n, m.d]), [['pageview', 'own-file.com'], ['Early', 'own-file.com']]);   // queued event sent too
+  assert.ok(listeners.includes('click') && listeners.includes('pagehide'));
+
+  // Turn everything off: the file no longer listens for clicks or measures speed.
+  const put = await req('/api/script', { method: 'PUT', cookie: erin, body: { site: 'own-file.com', options: { links: false, clicks: false, speed: false } } });
+  assert.deepEqual(put.data.options, { links: false, clicks: false, speed: false });
+  ({ listeners } = await run());
+  assert.ok(!listeners.includes('click') && !listeners.includes('pagehide'));
+
+  assert.equal((await fetch(`${base}/js/AAAAAAAAAAAAAAAA.js`)).status, 404);
+  assert.match(await (await fetch(base + '/js/s.js')).text(), /var C = \{\};/);   // the shared file is unchanged
+
+  // The install check recognises the site's own file, and another site's file as a mismatch.
+  const http = require('node:http');
+  let html = '';
+  const site = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html' }); r.end(html); });
+  await new Promise(r => site.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${site.address().port}/`;
+  const domainOfScript = id => (id === info.id ? 'own-file.com' : null);
+  try {
+    html = `<head><script defer src="https://stats.example.com/js/${info.id}.js"></script></head>`;
+    assert.equal((await monitor.checkInstall('own-file.com', { allowPrivate: true, url, domainOfScript })).code, 'found');
+    const r = await monitor.checkInstall('other-site.com', { allowPrivate: true, url, domainOfScript });
+    assert.equal(r.code, 'mismatch'); assert.equal(r.found_domain, 'own-file.com');
+  } finally { site.close(); }
 });
