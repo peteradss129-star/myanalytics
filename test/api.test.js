@@ -1232,3 +1232,56 @@ test('paid plans show as coming soon until PAID_PLANS=open', async () => {
   const c = (await req('/api/signup', { method: 'POST', body: { email: 'soon@example.com', password: 'soon-password' } })).cookie;
   assert.equal((await req('/api/me', { cookie: c })).data.plans_open, false);
 });
+
+test('contact form: saved, sent to the owner, listed in admin, rate limited', async () => {
+  const sent = [];
+  const orig = mailer.send; mailer.send = async m => { sent.push(m); return 'log'; };
+  try {
+    const page = (await req('/contact')).data;
+    assert.match(page, /id="contact-form"/);
+    assert.match(page, /src="\/contact.js"/);
+    assert.equal((await req('/contact.js')).status, 200);
+
+    assert.equal((await req('/api/contact', { method: 'POST', body: { email: 'nope', message: 'Hello there' } })).status, 400);
+    assert.equal((await req('/api/contact', { method: 'POST', body: { email: 'fan@example.com', message: 'hi' } })).status, 400);
+    // A spam bot fills the hidden field: answered OK, nothing saved.
+    assert.equal((await req('/api/contact', { method: 'POST', body: { email: 'bot@example.com', message: 'Buy cheap stuff', website: 'x' } })).status, 200);
+    const ok = await req('/api/contact', { method: 'POST', body: { topic: 'bug', name: 'Fan', email: 'Fan@Example.com', page: 'https://stats.example.com/pricing', message: 'The slider <b>jumps</b>.' } });
+    assert.equal(ok.status, 201);
+    await new Promise(r => setTimeout(r, 50));
+    const mail = sent.find(m => m.replyTo === 'fan@example.com');
+    assert.ok(mail, 'owner gets an e-mail they can reply to');
+    assert.equal(mail.to, 'owner@example.com');
+    assert.match(mail.subject, /Bug report from Fan/);
+    assert.match(mail.html, /&lt;b&gt;jumps&lt;\/b&gt;/);
+
+    const owner = (await req('/api/login', { method: 'POST', body: { email: 'owner@example.com', password: 'owner-password' } })).cookie;
+    const list = (await req('/api/admin/messages', { cookie: owner })).data.messages;
+    const m = list.find(x => x.email === 'fan@example.com');
+    assert.equal(m.topic, 'bug');
+    assert.equal(m.page, 'https://stats.example.com/pricing');
+    assert.ok(!list.some(x => x.email === 'bot@example.com'));
+    assert.equal((await req(`/api/admin/messages/${m.id}`, { method: 'PATCH', cookie: owner, body: { done: true } })).status, 200);
+    assert.equal((await req('/api/admin/messages', { cookie: owner })).data.messages.find(x => x.id === m.id).done, 1);
+    const someone = (await req('/api/signup', { method: 'POST', body: { email: 'curious@example.com', password: 'curious-password' } })).cookie;
+    assert.equal((await req('/api/admin/messages', { cookie: someone })).status, 404);
+    assert.equal((await req(`/api/admin/messages/${m.id}`, { method: 'DELETE', cookie: owner })).status, 200);
+
+    // At most 5 messages an hour from one connection (one is in already).
+    let last;
+    for (let i = 0; i < 5; i++) last = await req('/api/contact', { method: 'POST', body: { email: 'fan@example.com', message: 'Message number ' + i } });
+    assert.equal(last.status, 429);
+  } finally { mailer.send = orig; }
+});
+
+test('our own site carries its tracking tag once the owner adds it', async () => {
+  assert.doesNotMatch((await req('/home')).data, /src="\/js\/[A-Za-z0-9_-]{16}\.js"/);
+  const owner = (await req('/api/login', { method: 'POST', body: { email: 'owner@example.com', password: 'owner-password' } })).cookie;
+  assert.equal((await req('/api/sites', { method: 'POST', cookie: owner, body: { domain: 'stats.example.com' } })).status, 201);
+  const tag = (await req('/home')).data.match(/<script defer src="\/js\/([A-Za-z0-9_-]{16})\.js"><\/script>\n<\/head>/);
+  assert.ok(tag, 'landing page has the tag');
+  assert.match((await req('/pricing')).data, new RegExp(`/js/${tag[1]}\\.js`));
+  assert.match((await req('/privacy')).data, new RegExp(`/js/${tag[1]}\\.js`));
+  assert.match((await req(`/js/${tag[1]}.js`)).data, /"d":"stats.example.com"/);
+  assert.doesNotMatch((await req('/', { cookie: owner })).data, new RegExp(`/js/${tag[1]}\\.js`));   // not in the dashboard
+});

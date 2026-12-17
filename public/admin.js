@@ -223,6 +223,42 @@
   $('scrim').addEventListener('click', () => showDrawer(false));
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('drawer').classList.contains('hidden')) showDrawer(false); });
 
+  // ---------- Messages from the contact form ----------
+  const TOPICS = { bug: '🐞 Bug', idea: '💡 Idea', question: '💬 Question', billing: '💳 Billing' };
+  function renderMessages(list) {
+    const box = $('messages'); box.textContent = '';
+    const open = list.filter(m => !m.done).length;
+    $('messages-count').textContent = list.length ? `${open} open · ${list.length} in all` : '';
+    $('messages-empty').classList.toggle('hidden', list.length > 0);
+    for (const m of list) {
+      const li = el('li', 'msg' + (m.done ? ' is-done' : ''));
+      const head = el('div', 'msg-head');
+      head.append(el('span', 'msg-topic t-' + m.topic, TOPICS[m.topic] || m.topic));
+      const who = el('a', 'msg-who', m.name ? `${m.name} · ${m.email}` : m.email);
+      who.href = 'mailto:' + m.email + '?subject=' + encodeURIComponent('Re: your message to ' + document.title.split('·').pop().trim());
+      head.append(who);
+      if (m.user_id) head.append(el('span', 'msg-tag', 'Customer'));
+      head.append(el('span', 'muted msg-when', ago(m.at)));
+      li.append(head);
+      if (m.page) li.append(el('div', 'muted msg-page', 'Page: ' + m.page));
+      li.append(el('p', 'msg-body', m.body));
+      const acts = el('div', 'msg-acts');
+      const done = el('button', 'ghost', m.done ? 'Mark as open' : 'Mark as done');
+      done.type = 'button';
+      done.addEventListener('click', () => api('/api/admin/messages/' + m.id, { method: 'PATCH', body: JSON.stringify({ done: !m.done }) }).then(loadMessages));
+      const del = el('button', 'ghost danger', 'Delete');
+      del.type = 'button';
+      del.addEventListener('click', () => { if (confirm('Delete this message?')) api('/api/admin/messages/' + m.id, { method: 'DELETE' }).then(loadMessages); });
+      acts.append(done, del);
+      li.append(acts);
+      box.append(li);
+    }
+  }
+  function loadMessages() {
+    return api('/api/admin/messages').then(d => renderMessages(d.messages)).catch(err => { $('messages-count').textContent = err.message; });
+  }
+  loadMessages();
+
   // ---------- Load ----------
   function load() {
     return api('/api/admin/overview').then(d => { data = d; tiles(); signups(); renderFilters(); renderRows(); });

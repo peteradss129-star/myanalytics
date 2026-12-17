@@ -169,15 +169,60 @@ ${planTable}
 <p>If your plan is not active within 24 hours of payment, write to ${mail} with your payment details and we will fix it or refund you in full.</p>`],
 
     contact: ['Contact us', `
-<p>Questions about ${esc(app)}, your account, a payment or a refund? We're happy to help.</p>
-<dl class="contact-list">
-<dt>Business name</dt><dd>${name}</dd>
-${address ? `<dt>Address</dt><dd>${esc(address).replace(/\n/g, '<br>')}</dd>` : ''}
-${email ? `<dt>E-mail</dt><dd><a href="mailto:${esc(email)}">${esc(email)}</a></dd>` : ''}
-${phone ? `<dt>Phone</dt><dd><a href="tel:${esc(phone.replace(/[^\d+]/g, ''))}">${esc(phone)}</a></dd>` : ''}
-<dt>Website</dt><dd><a href="${esc(base)}">${esc(base)}</a></dd>
-</dl>
-<p>We reply to e-mails within 2 business days (Monday to Friday, 10:00–18:00 IST).</p>`],
+<p class="contact-lead">Found a bug, have an idea, or a question about your account or a payment? Write to us. A real person reads every message.</p>
+<div class="contact-wrap">
+<form class="contact-form" id="contact-form" novalidate>
+  <fieldset class="topic-pills">
+    <legend>What's it about?</legend>
+    <label><input type="radio" name="topic" value="bug"><span>🐞 Bug report</span></label>
+    <label><input type="radio" name="topic" value="idea"><span>💡 Suggestion</span></label>
+    <label><input type="radio" name="topic" value="question" checked><span>💬 Question</span></label>
+    <label><input type="radio" name="topic" value="billing"><span>💳 Billing</span></label>
+  </fieldset>
+  <div class="contact-row">
+    <label>Your name <input type="text" name="name" maxlength="80" autocomplete="name"></label>
+    <label><span>E-mail <b aria-hidden="true">*</b></span><input type="email" name="email" maxlength="254" autocomplete="email" required></label>
+  </div>
+  <label class="bug-only">Page where it happened <input type="text" name="page" maxlength="300" placeholder="For example ${esc(base)}/pricing"></label>
+  <label><span>Message <b aria-hidden="true">*</b></span><textarea name="message" rows="6" maxlength="4000" required placeholder="Tell us what happened, or what you'd like to see."></textarea></label>
+  <label class="hp" aria-hidden="true">Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+  <div class="contact-send">
+    <button class="btn btn-primary btn-lg" type="submit">Send message</button>
+    <span class="contact-msg" id="contact-msg" role="status"></span>
+  </div>
+</form>
+<div class="contact-done hidden" id="contact-done" tabindex="-1">
+  <div class="contact-done-icon" aria-hidden="true">✓</div>
+  <h2>Thanks, we got it!</h2>
+  <p>We'll reply to <b id="contact-done-email"></b> within 2 business days. For bugs, we'll let you know when it's fixed.</p>
+  <button class="btn btn-ghost" type="button" id="contact-again">Send another message</button>
+</div>
+<aside class="contact-side">
+  <div class="contact-card">
+    <h2>Business details</h2>
+    <dl class="contact-list">
+    <dt>Business name</dt><dd>${name}</dd>
+    ${address ? `<dt>Address</dt><dd>${esc(address).replace(/\n/g, '<br>')}</dd>` : ''}
+    ${email ? `<dt>E-mail</dt><dd><a href="mailto:${esc(email)}">${esc(email)}</a></dd>` : ''}
+    ${phone ? `<dt>Phone</dt><dd><a href="tel:${esc(phone.replace(/[^\d+]/g, ''))}">${esc(phone)}</a></dd>` : ''}
+    <dt>Website</dt><dd><a href="${esc(base)}">${esc(base.replace(/^https?:\/\//, ''))}</a></dd>
+    </dl>
+  </div>
+  <div class="contact-card">
+    <h2>When we reply</h2>
+    <p>Within 2 business days, Monday to Friday, 10:00–18:00 IST. Usually much sooner.</p>
+  </div>
+  <div class="contact-card">
+    <h2>Quick answers</h2>
+    <ul class="contact-links">
+      <li><a href="/docs">Setup guide &amp; docs</a></li>
+      <li><a href="/pricing">Plans &amp; pricing</a></li>
+      <li><a href="/refund">Cancellations &amp; refunds</a></li>
+    </ul>
+  </div>
+</aside>
+</div>
+<script src="/contact.js" defer></script>`],
   };
   const missing = [];
   if (!env.LEGAL_NAME) missing.push('LEGAL_NAME');

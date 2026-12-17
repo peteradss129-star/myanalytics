@@ -229,6 +229,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS plan_log (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at INTEGER NOT NULL, plan TEXT NOT NULL, period TEXT,
   until INTEGER, amount REAL, currency TEXT, note TEXT)`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_plan_log_user ON plan_log(user_id, at)');
+// Messages sent with the contact form (bug reports, ideas, questions). No IP address is kept.
+db.exec(`CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY, at INTEGER NOT NULL, topic TEXT NOT NULL, name TEXT, email TEXT NOT NULL,
+  page TEXT, body TEXT NOT NULL, user_id INTEGER, done INTEGER NOT NULL DEFAULT 0)`);
 // Starter, Growth and Business became Pro 10k, Pro 100k and Pro 1M: same pageviews, same dates,
 // and no website limit any more. The plan log keeps the old names as they were sold.
 function moveOldPlans() {
@@ -552,6 +556,7 @@ setInterval(() => {
   db.prepare('DELETE FROM logins WHERE expires <= ?').run(now);
   db.prepare('DELETE FROM resets WHERE expires <= ?').run(now);
   for (const [k, a] of attempts) if (now > a.reset) attempts.delete(k);
+  for (const [k, t] of contactSent) if (!t.some(x => x > now - 60 * 60_000)) contactSent.delete(k);
 }, 60 * 60_000).unref();
 
 function normalizeDomain(input) {
@@ -583,6 +588,47 @@ async function handleSignup(req, res) {
   claimLegacySites(user);
   startLogin(req, res, user.id);
   json(res, 201, { email });
+}
+
+// Contact form. Anyone can write; at most 5 messages an hour from one connection.
+const CONTACT_TOPICS = { bug: '🐞 Bug report', idea: '💡 Suggestion', question: '💬 Question', billing: '💳 Billing' };
+const contactSent = new Map();
+async function handleContact(req, res, user) {
+  const ip = clientIp(req), now = Date.now();
+  const recent = (contactSent.get(ip) || []).filter(t => t > now - 60 * 60_000);
+  if (recent.length >= 5) return json(res, 429, { error: 'You sent a few messages already. Please try again in an hour, or write to us by e-mail.' });
+  const body = await readJson(req);
+  if (!body) return json(res, 400, { error: 'Bad request' });
+  if (String(body.website || '')) return json(res, 200, { ok: true });   // filled by a spam bot, quietly dropped
+  const clean = (v, max) => String(v || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max);
+  const topic = CONTACT_TOPICS[body.topic] ? body.topic : 'question';
+  const email = clean(body.email, 254).toLowerCase();
+  const name = clean(body.name, 80).replace(/\s+/g, ' ');
+  const page = clean(body.page, 300).replace(/\s+/g, ' ');
+  const text = clean(body.message, 4000);
+  if (!EMAIL_RE.test(email)) return json(res, 400, { error: 'Enter a valid e-mail so we can reply.' });
+  if (text.length < 5) return json(res, 400, { error: 'Write a few words in the message.' });
+  recent.push(now); contactSent.set(ip, recent);
+  const r = db.prepare('INSERT INTO messages(at, topic, name, email, page, body, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(now, topic, name || null, email, page || null, text, user ? user.id : null);
+  json(res, 201, { ok: true });
+  notifyContact({ id: Number(r.lastInsertRowid), topic, name, email, page, text, user }).catch(e => console.error('[contact] notify:', e.message));
+}
+async function notifyContact(m) {
+  const subject = `${CONTACT_TOPICS[m.topic]} from ${m.name || m.email}`;
+  const lines = [subject, `From: ${m.name ? `${m.name} <${m.email}>` : m.email}${m.user ? ' (customer)' : ''}`,
+    ...(m.page ? [`Page: ${m.page}`] : []), '', m.text];
+  const owner = ADMIN_EMAIL ? db.prepare('SELECT email, telegram_chat FROM users WHERE email = ?').get(ADMIN_EMAIL) : null;
+  const to = (owner && owner.email) || LINKS.support || ADMIN_EMAIL;
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.55;color:#1D1B18">` +
+    `<p style="margin:0 0 6px;font-size:18px"><b>${escapeHtml(subject)}</b></p>` +
+    lines.slice(1, m.page ? 3 : 2).map(l => `<p style="margin:0 0 4px;color:#6E6A63">${escapeHtml(l)}</p>`).join('') +
+    `<p style="margin:14px 0 0;white-space:pre-wrap">${escapeHtml(m.text)}</p>` +
+    `<p style="margin:18px 0 0;color:#6E6A63;font-size:13px">Reply to this e-mail to answer them. All messages: ${escapeHtml(BASE_URL)}/admin</p></div>`;
+  await Promise.allSettled([
+    to ? mailer.send({ to, fromName: `${APP_NAME} contact form`, replyTo: m.email, subject, text: lines.join('\n'), html }) : null,
+    owner && owner.telegram_chat ? telegram.send(owner.telegram_chat, `📩 ${lines.join('\n')}`.slice(0, 4000)) : null,
+  ]).then(r => r.forEach(x => x.status === 'rejected' && console.error('[contact] notify:', x.reason && x.reason.message)));
 }
 
 async function handleLogin(req, res) {
@@ -781,6 +827,16 @@ function siteTracker(id) {
   for (const [k, on] of Object.entries(scriptOpts(row.script_opts))) if (!on) cfg[k] = false;
   return Buffer.from(trackerJs.toString().replace('var C = {};', `var C = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};`));
 }
+
+// Our own website counts its visitors with our own script: once the owner (ADMIN_EMAIL) adds
+// this site's domain in the dashboard, every public page gets that site's tracking tag.
+const SELF_DOMAIN = normalizeDomain(BASE_URL);
+function selfTag() {
+  if (!SELF_DOMAIN || !ADMIN_EMAIL) return '';
+  const own = db.prepare('SELECT 1 FROM sites s JOIN users u ON u.id = s.user_id WHERE s.domain = ? AND u.email = ?').get(SELF_DOMAIN, ADMIN_EMAIL);
+  return own ? `<script defer src="/js/${scriptIdOf(SELF_DOMAIN)}.js"></script>\n` : '';
+}
+const withSelfTag = html => { const t = selfTag(); return t ? html.replace('</head>', `${t}</head>`) : html; };
 
 // ---------- Google Analytics import ----------
 const GA_REDIRECT = `${BASE_URL}/ga/callback`;
@@ -2144,7 +2200,7 @@ const LEGAL = legalPages({ app: APP_NAME, base: BASE_URL, trialDays: TRIAL_DAYS,
 if (LEGAL.missing.length) console.warn(`[legal] Set ${LEGAL.missing.join(', ')} in .env: payment providers check the policy and contact pages.`);
 const LEGAL_TABS = [['privacy', 'Privacy'], ['terms', 'Terms'], ['refund', 'Refunds'], ['delivery', 'Delivery'], ['contact', 'Contact']];
 const legalHtml = Object.fromEntries(Object.entries(LEGAL.pages).map(([k, [title, body]]) => [`/${k}`,
-  fillCommon(page('legal.html'), `/${k}`).replaceAll('{{TITLE}}', escapeHtml(title)).replaceAll('{{PATH}}', `/${k}`).replace('{{UPDATED}}', LEGAL.updated)
+  fillCommon(page('legal.html'), `/${k}`).replace('{{MAIN_CLASS}}', k === 'contact' ? ' legal-contact' : '').replaceAll('{{TITLE}}', escapeHtml(title)).replaceAll('{{PATH}}', `/${k}`).replace('{{UPDATED}}', LEGAL.updated)
     .replace('{{TABS}}', LEGAL_TABS.map(([t, n]) => `<a href="/${t}"${t === k ? ' aria-current="page"' : ''}>${n}</a>`).join(''))
     .replace('{{BODY}}', body).replaceAll('{{YEAR}}', String(new Date().getFullYear()))]));
 const ASSETS = {
@@ -2161,6 +2217,7 @@ const ASSETS = {
   '/qr.js': [pub('qr.js'), 'application/javascript; charset=utf-8'],
   '/fx.js': [pub('fx.js'), 'application/javascript; charset=utf-8'],
   '/theme.js': [pub('theme.js'), 'application/javascript; charset=utf-8'],
+  '/contact.js': [pub('contact.js'), 'application/javascript; charset=utf-8'],
   '/img/world-dots.svg': [pub('img/world-dots.svg'), 'image/svg+xml'],
 };
 // Landing page screenshots (public/img), cached by browsers for a day.
@@ -2254,15 +2311,15 @@ const server = http.createServer(async (req, res) => {
       if (!user) return redirect(res, '/login');
       return send(res, 200, withTheme(settingsHtml, themeOf(user.theme)), HTML, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' });
     }
-    if (legalHtml[p]) return send(res, 200, withTheme(legalHtml[p], themeOf(cookies(req).theme || (user && user.theme))), HTML,
+    if (legalHtml[p]) return send(res, 200, withSelfTag(withTheme(legalHtml[p], themeOf(cookies(req).theme || (user && user.theme)))), HTML,
       { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
-    if (siteHtml[p]) return send(res, 200, withTheme(siteHtml[p], themeOf(cookies(req).theme || (user && user.theme))), HTML,
+    if (siteHtml[p]) return send(res, 200, withSelfTag(withTheme(siteHtml[p], themeOf(cookies(req).theme || (user && user.theme)))), HTML,
       { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
     if (p === '/sitemap.xml') return send(res, 200, sitemapXml, 'application/xml; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     if (p === '/robots.txt') return send(res, 200, robotsTxt, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     // Visitors who aren't logged in see the landing page; /home always shows it.
     if (p === '/home' || ((p === '/' || p === '/index.html') && !user)) {
-      return send(res, 200, withTheme(landingHtml, themeOf(cookies(req).theme || (user && user.theme))), HTML,
+      return send(res, 200, withSelfTag(withTheme(landingHtml, themeOf(cookies(req).theme || (user && user.theme)))), HTML,
         { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache' });
     }
     // Google Analytics import: off to Google's sign-in, and back.
@@ -2305,6 +2362,9 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/forgot' && req.method === 'POST') return await handleForgot(req, res);
       if (p === '/api/reset' && req.method === 'POST') return await handleReset(req, res);
       if (p === '/api/logout' && req.method === 'POST') return handleLogout(req, res);
+      if (p === '/api/contact' && req.method === 'POST') return await handleContact(req, res, user);
+      // Fills in the form for logged-in customers; empty for everyone else.
+      if (p === '/api/contact' && req.method === 'GET') return json(res, 200, user ? { email: user.email, name: user.name || '' } : {});
 
       if (!user) return json(res, 401, { error: 'Not logged in' });
       if (p === '/api/me') {
@@ -2317,6 +2377,22 @@ const server = http.createServer(async (req, res) => {
         if (!isOwner(user)) return json(res, 404, { error: 'Not found' });
         if (p === '/api/admin/users' && req.method === 'GET') return json(res, 200, { users: adminUsers(), plans: PLAN_LIST });
         if (p === '/api/admin/overview' && req.method === 'GET') return json(res, 200, adminOverview());
+        if (p === '/api/admin/messages' && req.method === 'GET') {
+          return json(res, 200, { messages: db.prepare('SELECT id, at, topic, name, email, page, body, user_id, done FROM messages ORDER BY done, at DESC LIMIT 200').all() });
+        }
+        {
+          const m = /^\/api\/admin\/messages\/(\d+)$/.exec(p);
+          if (m && req.method === 'PATCH') {
+            const b = await readJson(req);
+            if (!b) return json(res, 400, { error: 'Bad request' });
+            db.prepare('UPDATE messages SET done = ? WHERE id = ?').run(b.done ? 1 : 0, Number(m[1]));
+            return json(res, 200, { ok: true });
+          }
+          if (m && req.method === 'DELETE') {
+            db.prepare('DELETE FROM messages WHERE id = ?').run(Number(m[1]));
+            return json(res, 200, { ok: true });
+          }
+        }
         if (p === '/api/admin/export.csv' && req.method === 'GET') {
           return send(res, 200, adminCsv(), 'text/csv; charset=utf-8', { ...SECURITY_HEADERS, 'Cache-Control': 'no-store',
             'Content-Disposition': `attachment; filename="customers-${new Date().toISOString().slice(0, 10)}.csv"` });
@@ -2539,4 +2615,4 @@ if (require.main === module) {
     if (!SIGNUPS_OPEN) console.log('Sign-ups are closed (SIGNUPS=closed).');
   });
 }
-module.exports = { server, db, runGaImport, gaInfo, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, installCheck, checkSetupReminders, checkPlanReminders, planOf, setPlan, PLANS, moveOldPlans, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => { attempts.clear(); usageCache.clear(); gateCache.clear(); } };
+module.exports = { server, db, runGaImport, gaInfo, parseUA, detectBot, checkAlerts, runHealth, healthInfo, runAiAccess, checkAiGone, installCheck, checkSetupReminders, checkPlanReminders, planOf, setPlan, PLANS, moveOldPlans, onTelegramMessage, sourceFrom, sourceName, channelOf, normalizeDomain, resetRateLimits: () => { attempts.clear(); contactSent.clear(); usageCache.clear(); gateCache.clear(); } };

@@ -766,6 +766,21 @@ button.admin-tile:hover { border-color: var(--muted); transform: none; }
 .admin-tile b { font-size: 26px; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .admin-tile small { font-size: 12px; line-height: 1.35; }
 .admin-signups { margin-bottom: 14px; }
+.admin-messages { margin-bottom: 14px; }
+.msg-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; max-height: 560px; overflow: auto; }
+.msg { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--raise); }
+.msg.is-done { opacity: .55; }
+.msg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.msg-topic { font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--wash); color: var(--accent); }
+.msg-topic.t-idea { background: rgba(31, 138, 76, .12); color: #1F8A4C; }
+.msg-topic.t-question { background: rgba(110, 106, 99, .14); color: var(--muted); }
+.msg-who { font-weight: 600; overflow-wrap: anywhere; }
+.msg-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.msg-when { margin-left: auto; font-size: 13px; }
+.msg-page { font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
+.msg-body { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.msg-acts { display: flex; gap: 8px; margin-top: 10px; }
+.msg-acts button { font-size: 13px; padding: 5px 12px; }
 .signups-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .signups { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 2px; align-items: end; height: 72px; margin-top: 10px; border-bottom: 1px solid var(--line); }
 .signups .bar { position: relative; height: 100%; display: flex; align-items: flex-end; cursor: default; }
